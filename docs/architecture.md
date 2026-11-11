@@ -1,7 +1,7 @@
 # Etera_Game 重构架构设计 v2 — 前后端分离 + Web 渲染
 
 > 状态: 已定稿 | 技术栈: Python 3.12 (asyncio) + Vue 3 + Vite + WebSocket
-> 关联: `DSL.txt`(40 指令契约) / `docs/requirements.md`(PRD) / `CONTEXT.md`(领域词汇) / v1 文档与源码见 `docs/archive/v1/` 与 git tag `pre-web-refactor`
+> 关联: `DSL.txt`(55 指令契约) / `docs/requirements.md`(PRD) / `CONTEXT.md`(领域词汇) / v1 文档与源码见 `docs/archive/v1/` 与 git tag `pre-web-refactor`
 
 ---
 
@@ -18,7 +18,7 @@ v1 是 Python + PySide6 桌面应用。**引擎核心（Lua 沙箱、事件总�
 ### 1.2 v2 的目标
 
 1. **前后端分离**：浏览器负责一切渲染与排版，引擎专注游戏逻辑
-2. **内容资产零迁移**：`Data/`（Lua 脚本 + YAML 角色）、`DSL.txt`（40 指令契约）原样复用，Mod 生态不受影响
+2. **内容资产零迁移**：`Data/`（Lua 脚本 + YAML 角色）、`DSL.txt`（55 指令契约）原样复用，Mod 生态不受影响
 3. **性能预留**：未来内嵌小游戏（杀戮尖塔式肉鸽），前端渲染层需支持独立 Canvas 挂载
 4. **上下文友好**：源码删除（git tag `pre-web-refactor` 留档），仓库以文档 + 内容资产为主
 
@@ -51,7 +51,7 @@ v1 是 Python + PySide6 桌面应用。**引擎核心（Lua 沙箱、事件总�
 │  │ WS 网关（会话管理 / 指令路由 / requestId 匹配）       │  │
 │  └────────────────┬───────────────────────────────────┘  │
 │  ┌────────────────▼───────────────────────────────────┐  │
-│  │ 脚本调度器 (asyncio) ←→ Lua 沙箱 + API Bridge(40)  │  │
+│  │ 脚本调度器 (asyncio) ←→ Lua 沙箱 + API Bridge(55)  │  │
 │  └──────┬────────────────────────┬───────────────────┘  │
 │  事件总线 │        GameContext    │  SaveManager         │
 │         │        (分层命名空间)   │  (版本化 JSON)        │
@@ -92,7 +92,7 @@ v1 是 Python + PySide6 桌面应用。**引擎核心（Lua 沙箱、事件总�
 
 ### 4.4 完整映射
 
-53 个 Lua API → WS 消息的完整对照表以 `DSL.txt` 为准，此处列典型映射：
+55 个 Lua API → WS 消息的完整对照表以 `DSL.txt` 为准，此处列典型映射：
 
 | Lua API (DSL.txt) | 方向 | WS 消息 |
 |---|---|---|
@@ -163,7 +163,8 @@ hub = {
 - **角色行动**（Hub 上的剧本按钮）每执行一次推进一个时段；
   移动、购物、查看信息等系统操作不耗时
 - 推进到 `night` 就停住 —— 夜里可以继续行动（剧情需要），但时间不再前进
-- **睡觉**（`game.sleep`，仅 `sleep: true` 的场景）→ 回满体力 + 进入下一天 + 重置到 morning
+- **睡觉**（`game.sleep`，`sleep: true` 且 `sleep_require_flag` 已满足的场景）→ 回满体力 + 进入下一天 + 重置到 morning
+  —— 例如博丽神社 `sleep_require_flag: reimu.story_03_done`，确认关系后才开放留宿
 - `dawn` 是剧本专用时刻（如日出场景），不参与日常推进
 
 因此 `hub.require_time = "night"` 这类条件有了实际意义：一天里只有推进到夜里才出现。
@@ -198,6 +199,7 @@ regions:
   human_village: { name: 人间之里, adjacent: [shrine, forest] }
 scenes:
   home:   { name: 自宅, region: human_village, sleep: true, background: home }
+  hakurei_shrine: { name: 博丽神社, region: shrine, sleep: true, sleep_require_flag: reimu.story_03_done, background: shrine }
   market: { name: 市集, region: human_village, shop: village_market, background: market }
 ```
 
@@ -233,7 +235,7 @@ Hub 渲染规则：
 | 角色卡片 | 只显示 `location == 玩家位置` 的角色 |
 | 角色行动按钮 | 同理，不同场景的角色按钮一律不出现 |
 | 移动 | 只列出相邻场景；`game.move{scene}` |
-| 睡觉 | 只在 `sleep: true` 的场景可用；`game.sleep`（回满体力 + 推进一天） |
+| 睡觉 | 只在 `sleep: true` 的场景可用；`sleep_require_flag` 未满足时按钮不出现（Hub `can_sleep` 与 `game.sleep` 双重判定，`SceneRegistry.can_sleep(scene, ctx)`）；`game.sleep`（回满体力 + 推进一天） |
 
 **行动成本**由剧本在 `hub` 里声明，引擎负责判定与扣除：
 
@@ -318,7 +320,7 @@ def resolve_wait(self, request_id: str, choice_index=None) -> bool:
 | `event_bus.py` | **复用** | 纯逻辑，零 GUI 依赖 |
 | `game_context.py` | **复用** | 分层命名空间状态，序列化不变 |
 | `save_manager.py` | **复用** | 版本化 JSON + 迁移链，存档在服务端 `saves/` |
-| `sandbox.py` / `api_bridge.py` | **改造** | 阻塞 API 改 async，白名单 40 指令不变 |
+| `sandbox.py` / `api_bridge.py` | **改造** | 阻塞 API 改 async，白名单指令集不变（现 55） |
 | `script_runner.py` | **重写** | 嵌套 QEventLoop → asyncio 协程 |
 | `resource_manager.py` | **改造** | 文件路径 → HTTP 静态资源 URL |
 | `gui/*` (PySide6) | **废弃** | 全部由 Vue 前端替代 |
@@ -417,7 +419,7 @@ P3 起 UI 分成三层；覆盖层不再是“伪装成根界面的模式”，�
 ```
 EE1/
 ├── CONTEXT.md                   # 领域词汇表（统一语言）
-├── DSL.txt                      # Mod 契约（40 指令，前后端协议基准）
+├── DSL.txt                      # Mod 契约（55 指令，前后端协议基准）
 ├── backend/                     # Python 游戏逻辑服务
 │   ├── engine/                  # 沙箱/调度/事件/状态（按本文档重写）
 │   ├── ws_gateway.py            # WebSocket 网关
@@ -461,5 +463,5 @@ EE1/
 | 3 | 前端 Vue 3 + Vite | 用户选型；轻量、中文生态好 |
 | 4 | 小游戏走独立 Canvas 层 | 性能硬约束，与主框架解耦 |
 | 5 | 状态在服务端、视图在前端 | 单方向状态流，避免双端状态同步复杂度 |
-| 6 | 协议以 DSL.txt 为基准 | 40 指令不变，Mod 生态零迁移 |
+| 6 | 协议以 DSL.txt 为基准 | 指令语义不变，Mod 生态零迁移（现 55 指令） |
 

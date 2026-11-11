@@ -24,19 +24,23 @@ return {
         ui.set_background("home", "fade")
         ui.text("―― " .. tostring(day) .. " 日目・朝 ――", "cyan", true)
         ui.show_character("marisa", "grin", "center")
-        ui.text("魔理沙：起床啦！今天天气好得不得了！", "pink")
+        ui.text("魔理沙：起床啦！今天天气好得不得了！", "orange")
+        ui.text("窗帘被她一把拉开，光直直照进屋里。", "white")
 
         local c = ui.ask_choice({ "起来了", "再睡五分钟", "装作没听见" })
 
         if c == 1 then
             ui.text("你翻身下床。魔理沙已经把窗户全打开了。", "white")
             data.modify_relation("marisa", 2)
+            ui.text("（好感 +2）", "gray")
         elseif c == 2 then
-            ui.text("魔理沙：五分钟？那可说好了啊。", "pink")
+            ui.text("魔理沙：五分钟？那可说好了啊。", "orange")
             data.modify_relation("marisa", 1)
+            ui.text("（好感 +1）", "gray")
         else
-            ui.text("魔理沙：喂——！别装睡！", "red")
+            ui.text("魔理沙：喂——！别装睡！", "orange")
             data.modify_relation("marisa", -1)
+            ui.text("（好感 -1）", "gray")
         end
 
         ui.hide_character("marisa")

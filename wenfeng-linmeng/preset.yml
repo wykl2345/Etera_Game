@@ -1,0 +1,2 @@
+name: 灵梦线写手
+description: 《Etera_Game》灵梦线专用写作预设：以《Izumi 1020》文风原典为底，但只保留与游戏文本兼容的部分；交付物是可直接运行的 Lua 剧本，硬约束来自 docs/文本规范.md 与 docs/灵梦线剧本创作包.md，交稿前必须跑 tools/check_text.py。

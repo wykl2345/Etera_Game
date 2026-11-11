@@ -1,6 +1,6 @@
 """API 白名单（API Bridge）—— Lua 沙箱中唯一可调用的受限指令集。
 
-指令集共 **41 个** API（13 ui + 13 data + 3 event + 5 util + 6 world + 1 minigame）。
+指令集共 **55 个** API（15 ui + 25 data + 3 event + 5 util + 6 world + 1 minigame），以 DSL.txt 为准。
 阻塞指令（ask_choice/ask_input）经 scheduler 挂起/恢复（asyncio Future，见 script_runner）。
 """
 from __future__ import annotations

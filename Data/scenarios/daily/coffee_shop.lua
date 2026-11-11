@@ -32,7 +32,9 @@ return {
         -- 触发事件
         ui.show_image("reimu_normal", "right")
         ui.text("灵梦在咖啡店门口等着你。", "white")
-        ui.text("她看起来像是在等人。")
+        ui.text("纸门半开，里面飘出咖啡的味道。", "white")
+        ui.text("她看见你，抬手招了一下。", "white")
+        ui.text("她看起来像是在等人。", "white")
 
         local choice = ui.ask_choice({"进去打招呼", "假装没看见"})
 
@@ -43,11 +45,10 @@ return {
             data.modify_stat("player", "money", -30)
             data.modify_relation("reimu", 5)
             data.set_flag("coffee_mod", "met_at_cafe", true)
-            ui.text("（灵梦的好感度上升了！）", "yellow")
-            ui.text("（花了30元钱。）", "gray")
+            ui.text("（好感 +5　金钱 -30）", "gray")
         else
-            ui.text("你假装没看见，快步走过。", "gray")
-            ui.text("灵梦似乎没有注意到你。", "gray")
+            ui.text("你假装没看见，快步走过。", "white")
+            ui.text("灵梦似乎没有注意到你。", "white")
         end
 
         ui.hide_image("reimu_normal")

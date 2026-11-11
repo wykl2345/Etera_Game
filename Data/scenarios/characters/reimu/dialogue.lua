@@ -227,6 +227,7 @@ local BANK = {
                 title = "普通送客",
                 lines = {
                     { "R", "要走了？嗯，慢走。" },
+                    { "N", "她没有起身，只朝门口抬了抬下巴。" },
                 },
             },
             { -- neutral / bye / 2: 忘掉的问题
@@ -960,7 +961,7 @@ return {
             display(choose(scripts.help, "last_daily_help_" .. tier))
             data.modify_relation("reimu", 3)
             data.modify_stat("player", "stamina", -5)
-            ui.text("（好感 +3，体力 -5）", "gray")
+            ui.text("（好感 +3　体力 -5）", "gray")
         else
             display(choose(scripts.bye, "last_daily_bye_" .. tier))
         end

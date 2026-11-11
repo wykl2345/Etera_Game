@@ -49,9 +49,9 @@ return {
         -- 对话
         ui.text("魔法森林的清晨，空气中弥漫着蘑菇的香味。", "white")
         util.sleep(0.5)
-        ui.text("魔理沙：哟！来得正好 da☆ze！", "yellow", true)
+        ui.text("魔理沙：哟！来得正好 da☆ze！", "orange", true)
         util.sleep(0.3)
-        ui.text("魔理沙：我正在找一种会发光的蘑菇，帮我一起找吧？", "yellow")
+        ui.text("魔理沙：我正在找一种会发光的蘑菇，帮我一起找吧？", "orange")
 
         -- ▼ 玩家选择
         local choice = ui.ask_choice({
@@ -73,30 +73,31 @@ return {
 
             -- 魔理沙好感大幅上升
             local new_rel = data.modify_relation("marisa", 10)
-            ui.text("魔理沙：太感谢了！这下实验材料齐了！", "yellow", true)
-            ui.text("（魔理沙的好感度上升了！现在: " .. new_rel .. "）", "cyan")
+            ui.text("魔理沙：太感谢了！这下实验材料齐了！", "orange", true)
+            ui.text("（好感 +10　发光蘑菇 ×" .. found .. "）", "gray")
 
         elseif choice == 2 then
             -- 路线B：走开
-            ui.text("你什么都没说，转身离开了。", "gray")
+            ui.text("你什么都没说，转身离开了。", "white")
             util.sleep(0.5)
-            ui.text("魔理沙：……诶？就这样走了吗？", "yellow")
+            ui.text("魔理沙：……诶？就这样走了吗？", "orange")
             data.modify_relation("marisa", -2)
-            ui.text("（魔理沙似乎有点失落……）", "gray")
+            ui.text("（魔理沙似乎有点失落……）", "white")
+            ui.text("（好感 -2）", "gray")
 
         else
             -- 路线C：询问
             ui.text("你问她蘑菇有什么用。", "white")
             util.sleep(0.3)
-            ui.text("魔理沙：当然是做魔法实验啊！", "yellow")
-            ui.text("魔理沙：听说用这种蘑菇炼制的药剂，", "yellow")
-            ui.text("　　　　能让扫帚飞起来的速度提升三倍！", "yellow")
+            ui.text("魔理沙：当然是做魔法实验啊！", "orange")
+            ui.text("魔理沙：听说用这种蘑菇炼制的药剂，", "orange")
+            ui.text("　　　　能让扫帚飞起来的速度提升三倍！", "orange")
             util.sleep(0.5)
             ui.text("你半信半疑地点了点头。", "white")
 
             -- 好感微增
             data.modify_relation("marisa", 3)
-            ui.text("（魔理沙对你的好奇心感到高兴）", "cyan")
+            ui.text("（好感 +3）", "gray")
         end
 
         -- ▼ 收尾

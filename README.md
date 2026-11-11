@@ -4,7 +4,7 @@ Emuera/ERA 风格叙事文字冒险游戏引擎，前后端分离架构。
 
 - **后端**: Python 3.12 + asyncio（Lua 沙箱 + 事件总线 + 状态管理）
 - **前端**: Vue 3 + Vite + TypeScript（浏览器渲染）
-- **通信**: WebSocket (JSON)，53 个 Lua 指令为 Mod 契约（DSL.txt）
+- **通信**: WebSocket (JSON)，55 个 Lua 指令为 Mod 契约（DSL.txt）
 - **开发环境**: WSL Ubuntu-24.04，项目位于 `~/projects/EE1`（以 WSL 内为准）
 
 ## 文档体系（agent 开发的事实来源）
@@ -17,15 +17,19 @@ Emuera/ERA 风格叙事文字冒险游戏引擎，前后端分离架构。
 | `docs/references.md` | 官方文档链接 + 版本坑位 + v1 源码查阅方法 |
 | `docs/progress.md` | 开发进度：完成度评估 + 踩坑记录 + git 留档版本 |
 | `docs/灵梦线剧本创作包.md` | ★ 灵梦线结构/条件/关系节奏 + 交给写作 AI 的完整简报与 Lua 契约 |
+| `docs/文本规范.md` | ★ 行级规范：行类型/角色色表/分档篇幅/结算与盖章规则（写稿前必读，可机检） |
+| `文风提取.md` | 文风原典（《Izumi 1020》预设提取的写作手册，写正文与对白的文风底稿） |
+| `wenfeng-build/` · `wenfeng-linmeng/` | 写手预设：通用「文风织者」/ 灵梦线专用写手（直接交遵守规范的 Lua） |
 | `docs/美术资源规范.md` | 美术资源规格：目录/命名/尺寸/表情清单 + ChatGPT 出图流程 |
 | `docs/美术提示词.md` | ★ 可直接粘贴的 ChatGPT Plus 提示词包（角色设定/立绘/背景/CG） |
 | `docs/美术素材待办.md` | ★ 图片素材待办/验收/归档表（唯一状态表） |
 | `docs/planning/` | 阶段性设计共识 + UI 默认空壳 Bug 研究（后续路线的事实来源） |
-| `docs/adr/` | 决策记录 0001-0009 |
-| `DSL.txt` | Mod 契约：53 个 Lua 指令（协议基准，不得变更语义） |
+| `docs/adr/` | 决策记录 0001-0010 |
+| `DSL.txt` | Mod 契约：55 个 Lua 指令（协议基准，不得变更语义） |
 | `docs/archive/v1/` | v1 文档归档（含 UI 模式栈 PRD；完整源码见 git tag `pre-web-refactor`） |
 
 > 规则：开发长任务以文档驱动——先读 `requirements.md` 对应条目，再实现；新决策写入 `docs/adr/`，新术语写入 `CONTEXT.md`，新坑位写入 `references.md`。
+> 写剧情文本：先读 `docs/文本规范.md` + `docs/灵梦线剧本创作包.md`，交稿后跑 `python tools/check_text.py`。
 
 ## 环境速查
 
@@ -35,7 +39,8 @@ cd ~/projects/EE1
 
 # 后端（Python 3.12 + .venv）
 python3 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt
-.venv/bin/python -m pytest          # 测试（Phase 1 后可用）
+.venv/bin/python -m pytest          # 测试
+.venv/bin/python tools/check_text.py   # 文本规范检查（写剧本后必跑）
 
 # 前端（Node ≥24，已装于 ~/.local）
 cd frontend && npm install && npm run dev   # Phase 2 后可用

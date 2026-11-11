@@ -15,7 +15,7 @@ return {
         ui.set_background("shrine", "fade")
         ui.text("――幻想乡，一个被遗忘了的世界。", "white", true)
         util.sleep(1.0)
-        ui.text("博丽神社的早晨，一如既往地安静。", "cyan")
+        ui.text("博丽神社的早晨，一如既往地安静。", "white")
         util.sleep(0.5)
 
         -- 显示灵梦

@@ -58,6 +58,15 @@ items:
     category: key
     usable: false
 
+  # 主线 4/4 首次突破伴侣时的纪念品（story_04_soulmate.lua 赠送）
+  博丽神社的御守:
+    name: 博丽神社的御守
+    price: 0
+    gift_value: 0
+    desc: 灵梦亲手系上结的护身符。线头还露在外面，她说这样才算数。
+    category: key
+    usable: false
+
   # ── 以下为分类示例，方便扩展时照着写 ──
   木刀:
     name: 木刀

@@ -389,6 +389,12 @@ class TestReimuStoryLine:
         m = _wait_choice(output, "因为这里很舒服", timeout=5)
         assert m is not None, "突破事件未触发"
         sched.resolve_wait(m["requestId"], choice_index=1)
+
+        # 现在是两段决策：第二段是「你每次来，是顺路还是专程」
+        m2 = _wait_choice(output, "先去了别处，顺路", timeout=5)
+        assert m2 is not None, "中间决策未触发"
+        sched.resolve_wait(m2["requestId"], choice_index=2)
+
         t.join(timeout=5)
         assert not t.is_alive()
 
