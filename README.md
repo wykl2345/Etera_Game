@@ -23,7 +23,7 @@ Emuera/ERA 风格叙事文字冒险游戏引擎，前后端分离架构。
 | `docs/美术资源规范.md` | 美术资源规格：目录/命名/尺寸/表情清单 + ChatGPT 出图流程 |
 | `docs/美术提示词.md` | ★ 可直接粘贴的 ChatGPT Plus 提示词包（角色设定/立绘/背景/CG） |
 | `docs/美术素材待办.md` | ★ 图片素材待办/验收/归档表（唯一状态表） |
-| `docs/planning/` | 阶段性设计共识 + UI 默认空壳 Bug 研究（后续路线的事实来源） |
+| `docs/planning/` | 阶段性设计共识 + UI 空壳 Bug 研究 + **2026-11-12 下一步开发方向**（当前路线图） |
 | `docs/adr/` | 决策记录 0001-0010 |
 | `DSL.txt` | Mod 契约：55 个 Lua 指令（协议基准，不得变更语义） |
 | `docs/archive/v1/` | v1 文档归档（含 UI 模式栈 PRD；完整源码见 git tag `pre-web-refactor`） |
