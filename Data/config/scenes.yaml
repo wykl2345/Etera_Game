@@ -53,6 +53,9 @@ scenes:
     name: 博丽神社
     region: shrine
     desc: 山顶上的神社，香火冷清，但风景极好。
+    # 留宿：完成主线 3/4（确认关系）后才开放，由 can_sleep 检查 flag
+    sleep: true
+    sleep_require_flag: reimu.story_03_done
     background: shrine
 
   magic_forest:

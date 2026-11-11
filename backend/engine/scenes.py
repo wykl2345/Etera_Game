@@ -25,6 +25,8 @@ class Scene:
     region: str = ""
     desc: str = ""
     can_sleep: bool = False
+    # 可睡觉但需要某个 flag 才开放（如神社留宿要求完成主线 3/4）
+    sleep_require_flag: str = ""
     shop: str = ""
     background: str = ""
 
@@ -35,6 +37,7 @@ class Scene:
             "region": self.region,
             "desc": self.desc,
             "can_sleep": self.can_sleep,
+            "sleep_require_flag": self.sleep_require_flag,
             "shop": self.shop,
             "background": self.background,
         }
@@ -104,6 +107,7 @@ class SceneRegistry:
                 region=region_id,
                 desc=str(spec.get("desc", "")),
                 can_sleep=bool(spec.get("sleep", False)),
+                sleep_require_flag=str(spec.get("sleep_require_flag", "") or ""),
                 shop=str(spec.get("shop", "") or ""),
                 background=str(spec.get("background", "") or ""),
             )
@@ -129,12 +133,19 @@ class SceneRegistry:
         region = self._regions.get(region_id)
         return region.name if region else region_id
 
-    def can_sleep(self, scene_id: str) -> bool:
+    def can_sleep(self, scene_id: str, ctx: Any = None) -> bool:
         # 场景表没加载成功时降级为"不限制"，避免睡觉功能被配置问题锁死
         if not self._scenes:
             return True
         scene = self._scenes.get(scene_id)
-        return bool(scene and scene.can_sleep)
+        if not scene or not scene.can_sleep:
+            return False
+        req = scene.sleep_require_flag
+        if req and ctx is not None:
+            ns, _, key = str(req).partition(".")
+            if not ctx.get_global_flag(ns, key, False):
+                return False
+        return True
 
     def shop_of(self, scene_id: str) -> str:
         scene = self._scenes.get(scene_id)

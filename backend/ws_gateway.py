@@ -201,7 +201,7 @@ def _hub_payload(bundle: Any) -> Dict[str, Any]:
         "name": scenes.name_of(scene_id) if scenes else (scene_id or "未知地点"),
         "region_name": scenes.region_name(scene.region) if scene else "",
         "desc": scene.desc if scene else "",
-        "can_sleep": scenes.can_sleep(scene_id) if scenes else False,
+        "can_sleep": scenes.can_sleep(scene_id, bundle.ctx) if scenes else False,
         # 当前地点的背景 id；Hub 也渲染背景，移动时立即切换
         "background": scenes.background_of(scene_id) if scenes else "",
         # 有商店的地点才有值，前端据此显示「购物」
@@ -582,7 +582,7 @@ async def handle_connection(
         elif mtype == "game.sleep":
             scenes = getattr(bundle, "scenes", None)
             current = bundle.ctx.get_location()
-            if scenes is None or not scenes.can_sleep(current):
+            if scenes is None or not scenes.can_sleep(current, bundle.ctx):
                 output.send({"type": "sleep.result",
                              "payload": {"ok": False,
                                          "reason": f"{scenes.name_of(current) if scenes else '这里'}睡不着"}})

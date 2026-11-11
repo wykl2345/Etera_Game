@@ -430,6 +430,18 @@ class TestRegionTravel:
         assert r.background_of("magic_forest") == "forest"
         assert r.background_of("nope") == ""
 
+    def test_shrine_sleep_requires_story_03(self):
+        """神社留宿要等主线 3/4 完成；自宅不受限。"""
+        from engine.game_context import GameContext
+
+        r = self._registry()
+        ctx = GameContext()
+        assert r.can_sleep("home") is True
+        assert r.can_sleep("hakurei_shrine", ctx) is False
+
+        ctx.set_global_flag("reimu", "story_03_done", True)
+        assert r.can_sleep("hakurei_shrine", ctx) is True
+
     def test_reachable_exposes_region_not_inner_scenes(self):
         r = self._registry()
         items = r.reachable("hakurei_shrine")
