@@ -196,6 +196,8 @@ git show pre-web-refactor:tests/test_event_bus.py
 
 ## 六、下一步建议
 
+> 协作规则见 `docs/planning/开发流程.md`，当前任务与 owner 见 `docs/planning/任务板.md`。
+
 > 详细的下一步方向（A 文本填充 / B 可玩性闭环 / C 工程质量 + 待拍板事项）见
 > `docs/planning/2026-11-12-下一步开发方向.md`；引擎侧待办池见
 > `docs/planning/2026-11-14-引擎一致性审计.md` 第三节（T1 after_days / T2 断线恢复 /
