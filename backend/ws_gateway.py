@@ -209,6 +209,7 @@ def _hub_payload(bundle: Any) -> Dict[str, Any]:
         "can_sleep": scenes.can_sleep(scene_id, bundle.ctx) if scenes else False,
         # 当前地点的背景 id；Hub 也渲染背景，移动时立即切换
         "background": scenes.background_of(scene_id) if scenes else "",
+        "music": scenes.music_of(scene_id) if scenes else "",
         # 有商店的地点才有值，前端据此显示「购物」
         "shop": {"id": scene.shop, "name": catalog.shop(scene.shop).name}
         if (scene and scene.shop and catalog and catalog.shop(scene.shop)) else None,
@@ -284,13 +285,30 @@ def _send_hub(bundle: Any, output: UIOutput) -> None:
 
 
 def _send_background(bundle: Any, output: UIOutput, scene_id: str) -> None:
-    """地点变化时立即推背景，前端无需等进入对话/剧本。"""
+    """地点变化时立即推背景 + BGM，前端无需等进入对话/剧本。"""
     scenes = getattr(bundle, "scenes", None)
     if scenes is None:
         return
     background = scenes.background_of(scene_id)
     if background:
         output.send({"type": "ui.background_set", "payload": {"name": background}})
+    _send_scene_music(bundle, output, scene_id)
+
+
+def _send_scene_music(bundle: Any, output: UIOutput, scene_id: str) -> None:
+    """按地点推 BGM：有曲子就播（前端按曲名去重），没配就停。
+
+    场景表 `music` 缺省回落到顶层 `default_music`；写 "" 表示该地点静音。
+    """
+    scenes = getattr(bundle, "scenes", None)
+    if scenes is None:
+        return
+    music = scenes.music_of(scene_id)
+    if music:
+        output.send({"type": "audio.music_play",
+                     "payload": {"name": music, "volume": 0.7, "loop": True}})
+    else:
+        output.send({"type": "audio.music_stop", "payload": {"fade_out": True}})
 
 
 def _apply_use_effects(bundle: Any, item: Any) -> list[str]:
@@ -478,6 +496,8 @@ async def handle_connection(
             if active_game is not None:
                 active_game.add_done_callback(_on_intro_done)
                 active_game.add_done_callback(_drain_future)
+            # 序章开播前就把地点背景/BGM 推下去（玩家刚点过按钮，浏览器允许出声）
+            _send_background(bundle, output, bundle.ctx.get_location())
             # 注意：此处不推 hub —— reset_game 还在 executor 里跑，角色尚未载入，
             # 现在推会得到空角色列表。由 _on_intro_done（序章播完）统一推送。
         elif mtype == "game.abort":
@@ -575,6 +595,7 @@ async def handle_connection(
                                          "reason": None if ok else "读取存档失败",
                                          "dialogue": bundle.save_manager._last_dialogue}})
                 if ok:
+                    _send_background(bundle, output, bundle.ctx.get_location())
                     bundle.api._push_status()
                     # 触发 on_load 系统事件：剧本可监听恢复剧情
                     load_fut = loop.run_in_executor(executor, bundle.bus.emit, "on_load")

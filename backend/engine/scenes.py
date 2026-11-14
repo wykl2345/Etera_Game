@@ -29,6 +29,8 @@ class Scene:
     sleep_require_flag: str = ""
     shop: str = ""
     background: str = ""
+    # BGM id（resources/audio/music/{id}.mp3|wav|ogg）；空串 = 该地点静音
+    music: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -40,6 +42,7 @@ class Scene:
             "sleep_require_flag": self.sleep_require_flag,
             "shop": self.shop,
             "background": self.background,
+            "music": self.music,
         }
 
 
@@ -54,6 +57,8 @@ class SceneRegistry:
     def __init__(self, config_path: Optional[Path] = None) -> None:
         self._scenes: Dict[str, Scene] = {}
         self._regions: Dict[str, Region] = {}
+        # 没有单独配 music 的地点回落到这首（空串 = 不加背景音乐）
+        self.default_music: str = ""
         self.config_path = Path(config_path) if config_path else Path("Data/config/scenes.yaml")
         self.load()
 
@@ -92,6 +97,7 @@ class SceneRegistry:
 
         # ── 地点 ──
         scenes_raw = raw.get("scenes") or {}
+        self.default_music = str(raw.get("default_music", "") or "")
         if not isinstance(scenes_raw, dict):
             logger.error("场景配置格式错误：scenes 应为字典")
             return 0
@@ -110,6 +116,7 @@ class SceneRegistry:
                 sleep_require_flag=str(spec.get("sleep_require_flag", "") or ""),
                 shop=str(spec.get("shop", "") or ""),
                 background=str(spec.get("background", "") or ""),
+                music=str(spec.get("music", "") or ""),
             )
 
         logger.info(
@@ -146,6 +153,13 @@ class SceneRegistry:
             if not ctx.get_global_flag(ns, key, False):
                 return False
         return True
+
+    def music_of(self, scene_id: str) -> str:
+        """地点 BGM id：优先场景自己的 music；未配置则回落 default_music。"""
+        scene = self._scenes.get(scene_id)
+        if scene is not None and scene.music:
+            return scene.music
+        return self.default_music
 
     def shop_of(self, scene_id: str) -> str:
         scene = self._scenes.get(scene_id)

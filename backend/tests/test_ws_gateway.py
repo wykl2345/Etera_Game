@@ -422,6 +422,13 @@ class TestRegionTravel:
         # 神社 → 魔法森林（对方入口）
         assert r.can_travel_to("hakurei_shrine", "magic_forest") is True
 
+    def test_scene_music_mapping(self):
+        """地点 BGM：神社配了 dedicate 曲，其他地点回落 default_music。"""
+        r = self._registry()
+        assert r.music_of("hakurei_shrine") == "shrine_day"
+        assert r.music_of("home") == r.default_music
+        assert r.music_of("magic_forest") == r.default_music
+
     def test_scene_background_mapping(self):
         r = self._registry()
         assert r.background_of("home") == "home"
@@ -904,6 +911,37 @@ def test_static_server_404_on_empty_dir(tmp_path):
         assert exc_info.value.code == 404
     finally:
         server.shutdown()
+
+
+@pytest.mark.skipif(not LUPA_AVAILABLE, reason="lupa 不可用")
+def test_background_push_includes_music(tmp_path):
+    """地点变化时同时推背景与 BGM（前端只认 audio.music_play）。"""
+    from engine.bootstrap import init_engine
+    from engine.script_runner import UIOutput
+    from ws_gateway import _send_background
+
+    class _O(UIOutput):
+        def send(self, msg):
+            pass
+
+    class _Collector:
+        def __init__(self):
+            self.messages = []
+
+        def send(self, msg):
+            self.messages.append(msg)
+
+    b = init_engine(
+        _O(), scripts_dir=str(SCRIPTS_DIR),
+        characters_dir=str(CHARACTERS_DIR), saves_dir=str(tmp_path),
+    )
+    col = _Collector()
+    _send_background(b, col, "hakurei_shrine")
+    kinds = {m["type"] for m in col.messages}
+    assert "ui.background_set" in kinds
+    music = [m for m in col.messages if m["type"] == "audio.music_play"]
+    assert music and music[0]["payload"]["name"] == "shrine_day"
+    assert music[0]["payload"]["loop"] is True
 
 
 @pytest.mark.skipif(not LUPA_AVAILABLE, reason="lupa 不可用")

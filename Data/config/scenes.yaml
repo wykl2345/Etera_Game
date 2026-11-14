@@ -4,7 +4,10 @@
 #   ① 同一区域内任意地点可互相移动（自宅 ⇄ 市集）
 #   ② 只有区域相邻时才能跨区（人间之里 → 博丽神社 / 魔法森林）
 #
-# regions:
+# # 没有单独配 music 的地点都用这首；素材补齐后按地点覆盖即可
+default_music: shrine_day
+
+regions:
 #   name      区域显示名
 #   adjacent  相邻区域（引擎自动补双向）
 #
@@ -16,6 +19,8 @@
 #   shop       该地点的商店 ID（见 Data/shops/）
 #   background 背景资源 id（resources/images/backgrounds/{id}.png）
 #              留空时回退为场景 id；移动/进入 Hub 时立即切换
+#   music      该地点的 BGM id（resources/audio/music/{id}.mp3|wav|ogg）
+#              不写 = 用顶层 default_music；写 "" = 这里静音；写别的 = 覆盖
 
 regions:
   # entrance = 从其他区域进来时落在哪个地点
@@ -57,6 +62,7 @@ scenes:
     sleep: true
     sleep_require_flag: reimu.story_03_done
     background: shrine
+    music: shrine_day
 
   magic_forest:
     name: 魔法森林
