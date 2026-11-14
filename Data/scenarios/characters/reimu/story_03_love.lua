@@ -8,7 +8,7 @@ return {
         char = "reimu",
         label = "夜里去神社",
         order = 32,
-        require_relation = 60,
+        require_relation = 1050,
         require_flag = "reimu.story_02_done",
         hide_flag = "reimu.story_03_done",
     },
@@ -34,7 +34,7 @@ return {
             ui.text("灵梦：喂。", "pink")
             ui.text("灵梦：下次睡不着，别在山上瞎转。直接上来。", "pink")
             ui.text("她把灯笼往你这边挪了挪，光正好落在你膝盖上。", "white")
-            data.modify_relation("reimu", 10)
+            data.modify_relation("reimu", 100)
         else
             if c == 1 then
                 ui.text("你说了。说得很慢，也很直白。", "white")
@@ -53,22 +53,22 @@ return {
             if q == 1 then
                 ui.text("灵梦：天天。你可真敢说。", "pink")
                 ui.text("灵梦：……行。天天来，我看看你能撑几天。", "pink")
-                data.modify_relation("reimu", 4)
+                data.modify_relation("reimu", 40)
             elseif q == 2 then
                 ui.text("灵梦：谁说我勉强了。", "pink")
                 ui.text("灵梦：……我要是真不想，你连山顶都上不来。", "pink")
-                data.modify_relation("reimu", 3)
+                data.modify_relation("reimu", 30)
             else
                 ui.text("灵梦：第二杯茶？", "pink")
                 ui.text("灵梦：原来你是惦记茶。", "pink")
-                data.modify_relation("reimu", 5)
+                data.modify_relation("reimu", 50)
             end
 
             ui.text("灵梦：……那我要开始习惯有人陪了。", "pink")
             ui.text("灵梦：你负责。", "pink")
             ui.text("她把额头抵在你肩上，只有一下，很快抬起来。", "white")
             ui.text("灵梦：……谁让你坐这么近的。", "pink")
-            data.modify_relation("reimu", 14)
+            data.modify_relation("reimu", 140)
         end
 
         data.set_stage("reimu", "love")

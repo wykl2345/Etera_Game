@@ -190,17 +190,17 @@ class TestRelationStage:
     def test_stage_boundaries(self):
         from ws_gateway import _relation_stage
 
-        assert _relation_stage(-80)["label"] == "敌视"
-        assert _relation_stage(-20)["label"] == "疏远"
+        assert _relation_stage(-200)["label"] == "敌视"
+        assert _relation_stage(-80)["label"] == "疏远"
         assert _relation_stage(0)["label"] == "中立"
-        assert _relation_stage(10)["label"] == "友人"
-        assert _relation_stage(30)["label"] == "亲密"
-        assert _relation_stage(60)["label"] == "恋爱"
-        assert _relation_stage(95)["label"] == "伴侣"
-        # 边界值
-        assert _relation_stage(9)["label"] == "中立"
-        assert _relation_stage(29)["label"] == "友人"
-        assert _relation_stage(100)["label"] == "伴侣"
+        assert _relation_stage(350)["label"] == "友人"
+        assert _relation_stage(700)["label"] == "亲密"
+        assert _relation_stage(1050)["label"] == "恋爱"
+        assert _relation_stage(1400)["label"] == "伴侣"
+        # 边界值（无上限：数值再大仍是伴侣）
+        assert _relation_stage(349)["label"] == "中立"
+        assert _relation_stage(699)["label"] == "友人"
+        assert _relation_stage(10000)["label"] == "伴侣"
 
 
 @pytest.mark.skipif(not LUPA_AVAILABLE, reason="lupa 不可用")
@@ -218,7 +218,7 @@ def test_characters_payload_has_meta(tmp_path):
         _O(), scripts_dir=str(SCRIPTS_DIR),
         characters_dir=str(CHARACTERS_DIR), saves_dir=str(tmp_path),
     )
-    b.ctx.set_character_relation("reimu", 15)
+    b.ctx.set_character_relation("reimu", 400)
     payload = _characters_payload(b)
 
     by_id = {c["char_id"]: c for c in payload["characters"]}
@@ -226,7 +226,7 @@ def test_characters_payload_has_meta(tmp_path):
     assert reimu["name"] == "博丽灵梦"
     assert reimu["title"] == "幻想乡的巫女"
     assert "shrine_maiden" in reimu["tags"]
-    assert reimu["relation"] == 15
+    assert reimu["relation"] == 400
     assert reimu["relation_stage"]["label"] == "友人"
     assert reimu["relation_stage"]["key"] == "friendly"
     assert reimu["stats"]["max_hp"] == 120
@@ -273,7 +273,7 @@ class TestHubPayload:
 
         b = self._bundle(tmp_path)
         b.ctx.set_location("hakurei_shrine")
-        b.ctx.set_character_relation("reimu", 20)     # ≥ 门槛 10
+        b.ctx.set_character_relation("reimu", 100)    # ≥ 修行门槛 60
         payload = _hub_payload(b)
         training = [x for x in payload["buttons"] if x["label"] == "一起修行"][0]
         assert training["available"] is True
@@ -286,7 +286,7 @@ class TestHubPayload:
 
         b = self._bundle(tmp_path)
         b.ctx.set_location("hakurei_shrine")
-        b.ctx.set_character_relation("reimu", 20)
+        b.ctx.set_character_relation("reimu", 100)
         b.ctx.set_player_stat("stamina", 5)           # < 修行消耗 20
         payload = _hub_payload(b)
         training = [x for x in payload["buttons"] if x["event"] == "action:reimu_training"][0]
@@ -393,7 +393,7 @@ class TestCatalog:
             characters_dir=str(CHARACTERS_DIR), saves_dir=str(tmp_path),
         )
         assert b.catalog.item("煎茶") is not None
-        assert b.catalog.gift_value("煎茶") == 5
+        assert b.catalog.gift_value("煎茶") == 15
         goods = b.catalog.shop_goods("village_market")
         ids = {g["id"] for g in goods}
         assert {"煎茶", "团子"} <= ids
@@ -904,3 +904,86 @@ def test_static_server_404_on_empty_dir(tmp_path):
         assert exc_info.value.code == 404
     finally:
         server.shutdown()
+
+
+@pytest.mark.skipif(not LUPA_AVAILABLE, reason="lupa 不可用")
+class TestGiftBudget:
+    """送礼每日好感预算：普通礼物占额度，剧情道具（key）豁免。"""
+
+    def _bundle(self, tmp_path):
+        from engine.bootstrap import init_engine
+        from engine.script_runner import UIOutput
+
+        class _O(UIOutput):
+            def send(self, msg):
+                self.last = msg
+
+        return init_engine(
+            _O(), scripts_dir=str(SCRIPTS_DIR),
+            characters_dir=str(CHARACTERS_DIR), saves_dir=str(tmp_path),
+        )
+
+    @staticmethod
+    def _gift(bundle, char, item):
+        from ws_gateway import handle_gift
+
+        out = bundle.output
+
+        class _Collector:
+            def __init__(self):
+                self.messages = []
+
+            def send(self, msg):
+                self.messages.append(msg)
+
+        col = _Collector()
+        handle_gift(bundle, col, {"char": char, "item": item})
+        return [m for m in col.messages if m["type"] == "gift.result"][-1]["payload"]
+
+    def test_favorite_gift_then_blocked_same_day(self, tmp_path):
+        """团子（灵梦喜欢，25×1.5=38）送一次成功，第二次会超当日额度被拦。"""
+        b = self._bundle(tmp_path)
+        b.ctx.add_item("团子", 3)
+
+        first = self._gift(b, "reimu", "团子")
+        assert first["ok"] is True and first["gain"] == 38
+        assert b.ctx.get_character_relation("reimu") == 38
+
+        second = self._gift(b, "reimu", "团子")
+        assert second["ok"] is False, "超过每日礼物好感上限应被拦下"
+        assert "上限" in second["reason"]
+        # 被拦下时道具不扣、好感不涨
+        assert b.ctx.get_item_count("团子") == 2
+        assert b.ctx.get_character_relation("reimu") == 38
+
+    def test_budget_resets_next_day(self, tmp_path):
+        b = self._bundle(tmp_path)
+        b.ctx.add_item("团子", 3)
+        assert self._gift(b, "reimu", "团子")["ok"] is True
+        assert self._gift(b, "reimu", "团子")["ok"] is False
+
+        b.ctx.set_day(b.ctx.get_day() + 1)
+        assert self._gift(b, "reimu", "团子")["ok"] is True
+
+    def test_story_item_exempt_from_budget(self, tmp_path):
+        """御守是 key 剧情道具（60），不占每日额度，可以连着送。"""
+        b = self._bundle(tmp_path)
+        b.ctx.add_item("御守", 3)
+
+        for _ in range(3):
+            res = self._gift(b, "reimu", "御守")
+            assert res["ok"] is True, "剧情道具不该受每日礼物好感上限限制"
+            assert res["gain"] == 60
+        assert b.ctx.get_character_relation("reimu") == 180
+        assert b.ctx.get_global_flag("gift", f"gift_reimu_{b.ctx.get_day()}", 0) == 0
+
+    def test_cheap_gifts_share_budget(self, tmp_path):
+        """煎茶（15×1.5=22.5→22）连送：22×3=66 通过，第四件 88 超 75 被拦。"""
+        b = self._bundle(tmp_path)
+        b.ctx.add_item("煎茶", 5)
+        for _ in range(3):
+            assert self._gift(b, "reimu", "煎茶")["ok"] is True
+        blocked = self._gift(b, "reimu", "煎茶")
+        assert blocked["ok"] is False
+        assert b.ctx.get_character_relation("reimu") == 66
+        assert b.ctx.get_item_count("煎茶") == 2

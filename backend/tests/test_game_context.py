@@ -102,12 +102,14 @@ class TestCharacterManagement:
         ctx.add_character("marisa", "魔理沙")
         assert ctx.get_character_relation("marisa") == 0
 
-    def test_relation_clamped(self, ctx):
+    def test_relation_has_no_cap(self, ctx):
+        """好感度不设上下限：阶段靠阈值与突破事件推进，数值继续累积。"""
         ctx.add_character("marisa", "魔理沙")
-        ctx.set_character_relation("marisa", 500)
-        assert ctx.get_character_relation("marisa") == 100
-        ctx.set_character_relation("marisa", -500)
-        assert ctx.get_character_relation("marisa") == -100
+        ctx.set_character_relation("marisa", 5000)
+        assert ctx.get_character_relation("marisa") == 5000
+        assert ctx.modify_character_relation("marisa", 200) == 5200
+        ctx.set_character_relation("marisa", -5000)
+        assert ctx.get_character_relation("marisa") == -5000
 
     def test_modify_relation(self, ctx):
         ctx.add_character("marisa", "魔理沙")

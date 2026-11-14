@@ -887,7 +887,7 @@ local function current_tier()
     if rel < 0 then
         return "cold"
     end
-    if rel < 10 then
+    if rel < 350 then
         return "neutral"
     end
 
@@ -897,9 +897,9 @@ local function current_tier()
     }
     local rank = stage_rank[stage] or 0
     if rank == 0 then return "neutral" end
-    if rel < 30 or rank == 1 then return "friendly" end
-    if rel < 60 or rank == 2 then return "close" end
-    if rel < 80 or rank == 3 then return "love" end
+    if rel < 700 or rank == 1 then return "friendly" end
+    if rel < 1050 or rank == 2 then return "close" end
+    if rel < 1400 or rank == 3 then return "love" end
     return "soulmate"
 end
 
@@ -956,12 +956,13 @@ return {
         local choice = ui.ask_choice({ "随便聊聊", "帮忙做事", "告辞" })
         if choice == 1 then
             display(choose(scripts.chat, "last_daily_chat_" .. tier))
-            data.modify_relation("reimu", 1)
+            data.modify_relation("reimu", 12)
+            ui.text("（好感 +12）", "gray")
         elseif choice == 2 then
             display(choose(scripts.help, "last_daily_help_" .. tier))
-            data.modify_relation("reimu", 3)
+            data.modify_relation("reimu", 20)
             data.modify_stat("player", "stamina", -5)
-            ui.text("（好感 +3　体力 -5）", "gray")
+            ui.text("（好感 +20　体力 -5）", "gray")
         else
             display(choose(scripts.bye, "last_daily_bye_" .. tier))
         end

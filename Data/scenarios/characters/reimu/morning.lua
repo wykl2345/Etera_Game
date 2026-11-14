@@ -65,8 +65,8 @@ return {
                 ui.text("你接过去，坐起身。", "white")
                 ui.text("灵梦：被子自己叠。不收我就留着自己盖了。", "pink")
             end
-            data.modify_relation("reimu", 2)
-            ui.text("（好感 +2）", "gray")
+            data.modify_relation("reimu", 8)
+            ui.text("（好感 +8）", "gray")
         elseif c == 2 then
             if at_home then
                 ui.text("灵梦：……行吧，就五分钟。", "pink")
@@ -75,8 +75,8 @@ return {
                 ui.text("灵梦：……行吧，就五分钟。", "pink")
                 ui.text("灵梦：我去把被子晒了。你慢慢来。", "pink")
             end
-            data.modify_relation("reimu", 1)
-            ui.text("（好感 +1）", "gray")
+            data.modify_relation("reimu", 4)
+            ui.text("（好感 +4）", "gray")
         else
             if at_home then
                 ui.text("灵梦：喂！我听见你翻身了！", "pink")
@@ -85,8 +85,8 @@ return {
                 ui.text("灵梦：喂！装睡没用。被子都踢到地上了。", "pink")
                 ui.text("灵梦：起来。茶要凉透了。", "pink")
             end
-            data.modify_relation("reimu", -1)
-            ui.text("（好感 -1）", "gray")
+            data.modify_relation("reimu", -4)
+            ui.text("（好感 -4）", "gray")
         end
 
         ui.hide_character("reimu")

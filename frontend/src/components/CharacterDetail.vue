@@ -29,25 +29,29 @@ const STAT_ROWS: { key: string; label: string }[] = [
   { key: 'level', label: '等级' },
 ]
 
-/** 关系阶段表（v1 设计文档 7 段，用于"当前阶段"高亮） */
+/** 关系阶段表（7 段，与后端 ws_gateway._RELATION_STAGES 保持一致；好感度无上限） */
 const STAGES = [
-  { label: '敌视', lo: -100, hi: -50 },
-  { label: '疏远', lo: -49, hi: -10 },
-  { label: '中立', lo: -9, hi: 9 },
-  { label: '友人', lo: 10, hi: 29 },
-  { label: '亲密', lo: 30, hi: 59 },
-  { label: '恋爱', lo: 60, hi: 79 },
-  { label: '伴侣', lo: 80, hi: 100 },
+  { label: '敌视', lo: -Infinity, hi: -151 },
+  { label: '疏远', lo: -150, hi: -1 },
+  { label: '中立', lo: 0, hi: 349 },
+  { label: '友人', lo: 350, hi: 699 },
+  { label: '亲密', lo: 700, hi: 1049 },
+  { label: '恋爱', lo: 1050, hi: 1399 },
+  { label: '伴侣', lo: 1400, hi: Infinity },
 ]
 
 const portraitUrl = computed(() =>
   ch.value ? `${ASSET_BASE}/images/characters/${ch.value.char_id}/normal.png` : '',
 )
 
-/** 好感 -100..100 → 0..1 */
+/** 当前阶段内的进度 0..1（好感度无上限，满级固定 1） */
 const relRatio = computed(() => {
   if (!ch.value) return 0
-  return Math.max(0, Math.min(1, (ch.value.relation + 100) / 200))
+  const cur = STAGES.find((s) => ch.value!.relation >= s.lo && ch.value!.relation <= s.hi)
+  if (!cur) return 0
+  if (!Number.isFinite(cur.hi)) return 1
+  const span = cur.hi - cur.lo + 1
+  return Math.max(0, Math.min(1, (ch.value.relation - cur.lo) / span))
 })
 
 /** 距下一阶段还差多少（已满级返回 null） */

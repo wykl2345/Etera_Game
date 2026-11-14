@@ -8,7 +8,7 @@ return {
         char = "reimu",
         label = "帮她扫落叶",
         order = 31,
-        require_relation = 30,
+        require_relation = 700,
         require_flag = "reimu.story_01_done",
         hide_flag = "reimu.story_02_done",
     },
@@ -32,18 +32,18 @@ return {
             ui.text("灵梦：……你今天倒是会说人话。", "pink")
             ui.text("她把扫帚一靠，在你旁边坐下，比平时近了半截。", "white")
             ui.text("灵梦：行。就坐一会儿。叶子明天再说。", "pink")
-            data.modify_relation("reimu", 12)
+            data.modify_relation("reimu", 120)
         elseif c == 2 then
             ui.text("灵梦：职责啊。说得真好听。", "pink")
             ui.text("灵梦：没人给钱，也没人记得。这算哪门子职责。", "pink")
             ui.text("她重新拿起扫帚，扫得比刚才快多了。", "white")
-            data.modify_relation("reimu", 5)
+            data.modify_relation("reimu", 50)
         else
             ui.text("你接过扫帚。灵梦愣了一下。", "white")
             ui.text("灵梦：……喂，那边角落还没扫。", "pink")
             ui.text("她靠在柱子上看你，手没闲着，在剥一只橘子。", "white")
             ui.text("灵梦：剥好了。给。别谢我，剥多了吃不完。", "pink")
-            data.modify_relation("reimu", 9)
+            data.modify_relation("reimu", 90)
         end
 
         -- 中间决策：她把「没人看的神社」这个话题推到明面上
@@ -56,15 +56,15 @@ return {
         if q == 1 then
             ui.text("灵梦：习惯了啊。", "pink")
             ui.text("灵梦：……行。习惯比什么都可靠。", "pink")
-            data.modify_relation("reimu", 2)
+            data.modify_relation("reimu", 20)
         elseif q == 2 then
             ui.text("灵梦：我？我没想。随便问问。", "pink")
             ui.text("灵梦：……问都问了，你倒是认真答。", "pink")
-            data.modify_relation("reimu", 1)
+            data.modify_relation("reimu", 10)
         else
             ui.text("灵梦：修好？", "pink")
             ui.text("灵梦：……你这人。我随口一说，你就开始算工钱了。", "pink")
-            data.modify_relation("reimu", 3)
+            data.modify_relation("reimu", 30)
         end
 
         ui.text("灵梦：……有个人在旁边，确实不太一样。", "pink")

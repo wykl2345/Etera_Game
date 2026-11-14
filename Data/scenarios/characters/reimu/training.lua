@@ -9,7 +9,7 @@ return {
         char = "reimu",
         label = "一起修行",
         order = 20,
-        require_relation = 10,
+        require_relation = 60,
         stamina_cost = 20,
         daily_limit = 1,
     },
@@ -23,15 +23,15 @@ return {
         local r = util.random_range(1, 10)
         if r <= 6 then
             ui.text("在灵梦的指导下练了一套退魔手法。", "white")
-            ui.text("（经验 +10　好感 +2）", "gray")
+            ui.text("（经验 +10　好感 +16）", "gray")
             data.modify_stat("player", "exp", 10)
-            data.modify_relation("reimu", 2)
+            data.modify_relation("reimu", 16)
         else
             ui.text("被灵梦轻松打趴下了。", "red")
             ui.text("灵梦：还差得远呢。", "pink")
-            ui.text("（生命 -10　好感 +1）", "gray")
+            ui.text("（生命 -10　好感 +6）", "gray")
             data.modify_stat("player", "hp", -10)
-            data.modify_relation("reimu", 1)
+            data.modify_relation("reimu", 6)
         end
 
         ui.hide_character("reimu")

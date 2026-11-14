@@ -109,16 +109,21 @@ def _spend_time(bundle: Any) -> str:
         return nxt
     return cur
 
-# 关系阶段门槛（与 v1 设计文档一致：敌视 → 伴侣）
+# 关系阶段门槛（无上下限：好感度一直累积，阶段按阈值推进）
+# 每段 350 点，配合每日约 50 点的中位收益 → 单角色约 4 周通关（28 天）。
 _RELATION_STAGES = [
-    (-100, -50, "敌视", "hostile"),
-    (-49, -10, "疏远", "distant"),
-    (-9, 9, "中立", "neutral"),
-    (10, 29, "友人", "friendly"),
-    (30, 59, "亲密", "close"),
-    (60, 79, "恋爱", "love"),
-    (80, 100, "伴侣", "soulmate"),
+    (-10**9, -150, "敌视", "hostile"),
+    (-149, -1, "疏远", "distant"),
+    (0, 349, "中立", "neutral"),
+    (350, 699, "友人", "friendly"),
+    (700, 1049, "亲密", "close"),
+    (1050, 1399, "恋爱", "love"),
+    (1400, 10**9, "伴侣", "soulmate"),
 ]
+
+# 每角色每天通过「礼物」能涨的好感上限（≈ 两件普通礼物）；剧情道具（category: key）
+# 与不涨好感的道具不占预算。数字与 docs/adr/0011-relationship-economy.md 的节奏表配套。
+GIFT_DAILY_CAP = 75
 
 
 def _relation_stage(relation: int) -> Dict[str, str]:
@@ -357,6 +362,64 @@ def _persist_blocked(bundle: Any) -> Optional[str]:
     if bundle.scheduler.is_waiting():
         return "对话进行中（等待选择/输入），请先完成当前对话"
     return None
+
+
+def handle_gift(bundle: Any, output: UIOutput, payload: Dict[str, Any]) -> None:
+    """送礼：好感增益 + 每日礼物好感预算（剧情道具豁免）。
+
+    预算是「每角色每天通过送礼能涨的好感上限」，只针对会涨好感的普通道具；
+    category 为 key 的剧情道具与 gift_value 为 0 的道具不占预算。
+    """
+    catalog = getattr(bundle, "catalog", None)
+    char_id = str(payload.get("char", ""))
+    item_id = str(payload.get("item", ""))
+    if bundle.ctx.get_character(char_id) is None:
+        output.send({"type": "gift.result", "payload": {"ok": False, "reason": "没有这个角色"}})
+        return
+    if bundle.ctx.get_item_count(item_id) < 1:
+        output.send({"type": "gift.result",
+                     "payload": {"ok": False, "reason": "背包里没有这件东西"}})
+        return
+
+    gain = catalog.gift_value(item_id) if catalog else 0
+    item_name = catalog.item_name(item_id) if catalog else item_id
+    item = catalog.item(item_id) if catalog else None
+    ch_state = bundle.ctx.get_character(char_id)
+    liked = bool(ch_state and item_id in ch_state.favorite_items)
+    if liked:  # 对方喜欢的物品 → 好感加成 50%
+        gain = int(round(gain * 1.5))
+
+    budgeted = gain > 0 and (item is None or item.category != "key")
+    day = bundle.ctx.get_day()
+    used_key = f"gift_{char_id}_{day}"
+    used = int(bundle.ctx.get_global_flag("gift", used_key, 0) or 0)
+    if budgeted and used + gain > GIFT_DAILY_CAP:
+        output.send({"type": "gift.result", "payload": {
+            "ok": False,
+            "reason": f"今天已经收过太多了（每日礼物好感上限 +{GIFT_DAILY_CAP}，已用 +{used}）",
+            "used": used, "cap": GIFT_DAILY_CAP,
+            "gain": gain,
+        }})
+        return
+    if budgeted:
+        bundle.ctx.set_global_flag("gift", used_key, used + gain)
+
+    bundle.ctx.remove_item(item_id, 1)
+    new_rel = bundle.ctx.modify_character_relation(char_id, gain)
+    bundle.ctx.add_character_history(char_id, {
+        "day": day,
+        "title": f"收到{item_name}",
+        "changes": f"好感度{gain:+d}",
+    })
+    bundle.api._push_status()
+    output.send({"type": "gift.result", "payload": {
+        "ok": True, "char": char_id, "item": item_id,
+        "gain": gain, "relation": new_rel, "liked": liked,
+        "gift_used": used + gain if budgeted else used,
+        "gift_cap": GIFT_DAILY_CAP,
+    }})
+    _send_characters(bundle, output)
+    _send_hub(bundle, output)
 
 
 async def handle_connection(
@@ -717,37 +780,7 @@ async def handle_connection(
                                              "money": bundle.ctx.get_player_stat("money", 0)}})
                     _send_characters(bundle, output)
         elif mtype == "game.gift":
-            catalog = getattr(bundle, "catalog", None)
-            char_id = str(payload.get("char", ""))
-            item_id = str(payload.get("item", ""))
-            if bundle.ctx.get_character(char_id) is None:
-                output.send({"type": "gift.result",
-                             "payload": {"ok": False, "reason": "没有这个角色"}})
-            elif bundle.ctx.get_item_count(item_id) < 1:
-                output.send({"type": "gift.result",
-                             "payload": {"ok": False, "reason": "背包里没有这件东西"}})
-            else:
-                gain = catalog.gift_value(item_id) if catalog else 0
-                item_name = catalog.item_name(item_id) if catalog else item_id
-                # 对方喜欢的物品 → 好感加成 50%
-                ch_state = bundle.ctx.get_character(char_id)
-                liked = bool(ch_state and item_id in ch_state.favorite_items)
-                if liked:
-                    gain = int(round(gain * 1.5))
-                bundle.ctx.remove_item(item_id, 1)
-                new_rel = bundle.ctx.modify_character_relation(char_id, gain)
-                bundle.ctx.add_character_history(char_id, {
-                    "day": bundle.ctx.get_day(),
-                    "title": f"收到{item_name}",
-                    "changes": f"好感度{gain:+d}",
-                })
-                bundle.api._push_status()
-                output.send({"type": "gift.result",
-                             "payload": {"ok": True, "char": char_id, "item": item_id,
-                                         "gain": gain, "relation": new_rel,
-                                         "liked": liked}})
-                _send_characters(bundle, output)
-                _send_hub(bundle, output)
+            handle_gift(bundle, output, payload)
         elif mtype == "game.characters":
             # 前端打开角色一览/详情时拉取
             _send_characters(bundle, output)

@@ -9,7 +9,7 @@ return {
         char = "reimu",
         label = "去神社看看",
         order = 30,
-        require_relation = 10,
+        require_relation = 350,
         hide_flag = "reimu.story_01_done",
     },
 
@@ -31,17 +31,17 @@ return {
             ui.text("灵梦：舒服？这破神社除了没人来，确实挺舒服的。", "pink")
             ui.text("她把空杯子推到你面前，又拿回去，换成了茶壶。", "white")
             ui.text("灵梦：喝完再夸。别浪费茶叶。", "pink")
-            data.modify_relation("reimu", 8)
+            data.modify_relation("reimu", 80)
         elseif c == 2 then
             ui.text("灵梦：……哈？", "pink")
             ui.text("她把脸埋进茶碗后面，耳朵尖却朝着你。", "white")
             ui.text("灵梦：说这种话，茶可不会多给你一杯。", "pink")
             ui.text("灵梦：……杯子给我。我去添水。", "pink")
-            data.modify_relation("reimu", 12)
+            data.modify_relation("reimu", 120)
         else
             ui.text("灵梦：路过能路过到山顶上来？你可真闲。", "pink")
             ui.text("灵梦：坐下吧。茶都凉了。", "pink")
-            data.modify_relation("reimu", 3)
+            data.modify_relation("reimu", 30)
         end
 
         -- 中间决策：她第一次主动问起「你」的事
@@ -54,15 +54,15 @@ return {
         if q == 1 then
             ui.text("灵梦：……哦。顺路。", "pink")
             ui.text("杯子在她手里转了个方向，杯沿对着别处。", "white")
-            data.modify_relation("reimu", 1)
+            data.modify_relation("reimu", 10)
         elseif q == 2 then
             ui.text("灵梦：专门上来，就为了在这破神社坐着？", "pink")
             ui.text("灵梦：……你这人，闲着也是闲着吧。", "pink")
-            data.modify_relation("reimu", 2)
+            data.modify_relation("reimu", 20)
         else
             ui.text("灵梦：猜？", "pink")
             ui.text("灵梦：行啊。那我猜你是来蹭茶的。", "pink")
-            data.modify_relation("reimu", 2)
+            data.modify_relation("reimu", 20)
         end
 
         ui.text("灵梦：……算了，坐吧。反正也没别人来。", "pink")

@@ -421,7 +421,7 @@ class TestReimuStoryLine:
             _O(), scripts_dir=str(SCRIPTS_DIR),
             characters_dir=str(SCRIPTS_DIR.parent / "characters"), saves_dir=str(tmp_path),
         )
-        b.ctx.set_character_relation("reimu", 20)
+        b.ctx.set_character_relation("reimu", 400)   # ≥ 主线 1/4 门槛 350
         b.ctx.set_location("hakurei_shrine")   # 必须与灵梦同场景才出现入口
 
         before = [x["event"] for x in _hub_payload(b)["buttons"]]
@@ -446,7 +446,7 @@ class TestReimuStoryLine:
             _O(), scripts_dir=str(SCRIPTS_DIR),
             characters_dir=str(SCRIPTS_DIR.parent / "characters"), saves_dir=str(tmp_path),
         )
-        b.ctx.set_character_relation("reimu", 40)   # 好感够
+        b.ctx.set_character_relation("reimu", 800)   # 好感够（≥700）
         b.ctx.set_location("hakurei_shrine")
 
         # 未完成前置 → 按钮隐藏（条件不满足一律隐藏，不是变灰）
@@ -538,7 +538,7 @@ class TestHubButtons:
 
         training = [b for b in loader.hub_buttons if b.label == "一起修行"][0]
         assert training.event == "action:reimu_training"
-        assert training.require_relation == 10
+        assert training.require_relation == 60
         assert training.order == 20
 
     @pytest.mark.skipif(not LUPA_AVAILABLE, reason="lupa 不可用")
@@ -601,7 +601,7 @@ class TestEndToEnd:
 
         assert ctx.get_global_flag("story", "first_choice") == "shrine"
         assert ctx.get_global_flag("story", "intro_completed") is True
-        assert ctx.get_character_relation("reimu") == 3
+        assert ctx.get_character_relation("reimu") == 30
 
         # 消息流完整：立绘/背景/文本都发出过
         types = {m["type"] for m in output.messages}
@@ -691,7 +691,7 @@ class TestEndToEnd:
         t.join(timeout=5)
         assert not t.is_alive()
         assert ctx.get_global_flag("story", "first_choice") == "exorcism"
-        assert ctx.get_character_relation("reimu") == 10
+        assert ctx.get_character_relation("reimu") == 100
         assert ctx.get_player_stat("money") == 25
 
     @pytest.mark.skipif(not LUPA_AVAILABLE, reason="lupa 不可用")
@@ -780,8 +780,8 @@ class TestEndToEnd:
         t.join(timeout=5)
         assert not t.is_alive()
         assert ctx.get_global_flag("coffee_mod", "met_at_cafe") is True
-        # 增量语义：25 + 5 = 30。
+        # 增量语义：25 + 60 = 85。
         # 旧实现误用 set_stat（设绝对值），会把好感直接覆写成 5、金钱设成 -30。
-        assert ctx.get_character_relation("reimu") == 30
+        assert ctx.get_character_relation("reimu") == 85
         assert ctx.get_player_stat("money") == 70
 

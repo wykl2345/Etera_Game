@@ -1,6 +1,6 @@
 """版本化 JSON 存档系统（v2，对齐 v1 语义）。
 
-- 版本链迁移：1.0 → 1.1 → 1.2 → 1.3 → 2.0.0
+- 版本链迁移：1.0 → 1.1 → 1.2 → 1.3 → 2.0.0 → 2.1.0
 - 原子写入：tmp 文件 + replace
 - 自动备份：写前备份旧档，最多 5 个
 - 20 个槽位 + 槽位 0 = 快速存档
@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
-CURRENT_VERSION = "2.0.0"
+CURRENT_VERSION = "2.1.0"
 MAX_SAVE_SLOTS = 20
 MAX_BACKUPS = 5
 QUICK_SLOT = 0
@@ -114,6 +114,22 @@ class Migration_1_3_to_2_0(SaveMigration):
 
     @staticmethod
     def migrate(data: Dict[str, Any]) -> Dict[str, Any]:
+        data["meta"]["version"] = "2.0.0"
+        return data
+
+
+# 好感度刻度换算：旧阈值 10/30/60/80（旧上限 100）→ 新阈值 350/700/1050/1400（无上限）
+RELATION_SCALE_FROM_2_0 = 17.5
+
+
+class Migration_2_0_to_2_1(SaveMigration):
+    """2.1：好感度去掉上下限、阶段阈值抬高；旧档按同一比例放大数值。"""
+
+    @staticmethod
+    def migrate(data: Dict[str, Any]) -> Dict[str, Any]:
+        for ch in (data.get("characters") or {}).values():
+            if isinstance(ch, dict) and "relation" in ch:
+                ch["relation"] = int(round(int(ch["relation"]) * RELATION_SCALE_FROM_2_0))
         data["meta"]["version"] = CURRENT_VERSION
         return data
 
@@ -123,6 +139,7 @@ MIGRATION_CHAIN = {
     ("1.1", "1.2"): Migration_1_1_to_1_2,
     ("1.2", "1.3"): Migration_1_2_to_1_3,
     ("1.3", "2.0.0"): Migration_1_3_to_2_0,
+    ("2.0", "2.1"): Migration_2_0_to_2_1,
 }
 
 

@@ -356,17 +356,19 @@ class GameContext:
             return ch.relation if ch else 0
 
     def set_character_relation(self, char_id: str, value: int) -> None:
+        # 好感度不设上限：阶段由阈值（见 ws_gateway._RELATION_STAGES）与突破事件推进，
+        # 数值继续累积，供后续内容/结局使用。
         with self._lock:
             ch = self._characters.get(char_id)
             if ch is not None:
-                ch.relation = max(-100, min(100, int(value)))
+                ch.relation = int(value)
 
     def modify_character_relation(self, char_id: str, delta: int) -> int:
         with self._lock:
             ch = self._characters.get(char_id)
             if ch is None:
                 return 0
-            ch.relation = max(-100, min(100, ch.relation + int(delta)))
+            ch.relation = ch.relation + int(delta)
             return ch.relation
 
     # ── 关系阶段（独立于好感度：只由突破事件改变）────────────────

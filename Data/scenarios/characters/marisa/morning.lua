@@ -31,16 +31,16 @@ return {
 
         if c == 1 then
             ui.text("你翻身下床。魔理沙已经把窗户全打开了。", "white")
-            data.modify_relation("marisa", 2)
-            ui.text("（好感 +2）", "gray")
+            data.modify_relation("marisa", 8)
+            ui.text("（好感 +8）", "gray")
         elseif c == 2 then
             ui.text("魔理沙：五分钟？那可说好了啊。", "orange")
-            data.modify_relation("marisa", 1)
-            ui.text("（好感 +1）", "gray")
+            data.modify_relation("marisa", 4)
+            ui.text("（好感 +4）", "gray")
         else
             ui.text("魔理沙：喂——！别装睡！", "orange")
-            data.modify_relation("marisa", -1)
-            ui.text("（好感 -1）", "gray")
+            data.modify_relation("marisa", -4)
+            ui.text("（好感 -4）", "gray")
         end
 
         ui.hide_character("marisa")

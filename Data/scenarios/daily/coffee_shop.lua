@@ -43,9 +43,9 @@ return {
             -- 注意：扣钱/加好感都要用增量 API，
             -- set_stat 是设绝对值（曾经误用导致把好感从 20 覆写成 5）
             data.modify_stat("player", "money", -30)
-            data.modify_relation("reimu", 5)
+            data.modify_relation("reimu", 60)
             data.set_flag("coffee_mod", "met_at_cafe", true)
-            ui.text("（好感 +5　金钱 -30）", "gray")
+            ui.text("（好感 +60　金钱 -30）", "gray")
         else
             ui.text("你假装没看见，快步走过。", "white")
             ui.text("灵梦似乎没有注意到你。", "white")

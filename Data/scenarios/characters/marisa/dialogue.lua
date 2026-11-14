@@ -30,12 +30,12 @@ return {
 
         if c == 1 then
             ui.text("魔理沙兴致勃勃地讲了半小时魔法理论。", "white")
-            ui.text("（好感 +1）", "gray")
-            data.modify_relation("marisa", 1)
+            ui.text("（好感 +12）", "gray")
+            data.modify_relation("marisa", 12)
         elseif c == 2 then
             ui.text("一堆看不懂的魔法道具，还有几本借来没还的书。", "white")
-            ui.text("（好感 +2　发光蘑菇 ×1）", "gray")
-            data.modify_relation("marisa", 2)
+            ui.text("（好感 +25　发光蘑菇 ×1）", "gray")
+            data.modify_relation("marisa", 25)
             data.add_item("glowing_mushroom", 1)
         else
             ui.text("魔理沙：哎，这就走啦？", "orange")

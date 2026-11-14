@@ -3,7 +3,7 @@
 # 字段：
 #   name         显示名
 #   price        基准售价
-#   gift_value   送给角色时增加的好感
+#   gift_value   送给角色时增加的好感（每日礼物好感上限见 ws_gateway.GIFT_DAILY_CAP）
 #   desc         描述
 #   category     分类：item(普通) / equip(装备) / skill(技能) / key(重要物品)
 #   usable       是否可使用（普通物品/技能一般 true）
@@ -18,7 +18,7 @@ items:
   煎茶:
     name: 煎茶
     price: 30
-    gift_value: 5
+    gift_value: 15
     desc: 温热的绿茶，灵梦喜欢的味道。
     category: item
     usable: true
@@ -28,7 +28,7 @@ items:
   团子:
     name: 团子
     price: 50
-    gift_value: 8
+    gift_value: 25
     desc: 三色团子，甜度刚好。
     category: item
     usable: true
@@ -41,7 +41,7 @@ items:
   glowing_mushroom:
     name: 发光蘑菇
     price: 80
-    gift_value: 6
+    gift_value: 20
     desc: 魔法森林特产，在暗处会泛出微光。吃下去能恢复体力，但吃坏肚子也说不定。
     category: item
     usable: true
@@ -53,7 +53,7 @@ items:
   御守:
     name: 御守
     price: 120
-    gift_value: 12
+    gift_value: 60
     desc: 博丽神社的护身符，据说能避邪。重要物品，无法使用消耗。
     category: key
     usable: false

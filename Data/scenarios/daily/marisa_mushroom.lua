@@ -72,18 +72,18 @@ return {
             data.add_item("glowing_mushroom", found)
 
             -- 魔理沙好感大幅上升
-            local new_rel = data.modify_relation("marisa", 10)
+            local new_rel = data.modify_relation("marisa", 120)
             ui.text("魔理沙：太感谢了！这下实验材料齐了！", "orange", true)
-            ui.text("（好感 +10　发光蘑菇 ×" .. found .. "）", "gray")
+            ui.text("（好感 +120　发光蘑菇 ×" .. found .. "）", "gray")
 
         elseif choice == 2 then
             -- 路线B：走开
             ui.text("你什么都没说，转身离开了。", "white")
             util.sleep(0.5)
             ui.text("魔理沙：……诶？就这样走了吗？", "orange")
-            data.modify_relation("marisa", -2)
+            data.modify_relation("marisa", -20)
             ui.text("（魔理沙似乎有点失落……）", "white")
-            ui.text("（好感 -2）", "gray")
+            ui.text("（好感 -20）", "gray")
 
         else
             -- 路线C：询问
@@ -96,8 +96,8 @@ return {
             ui.text("你半信半疑地点了点头。", "white")
 
             -- 好感微增
-            data.modify_relation("marisa", 3)
-            ui.text("（好感 +3）", "gray")
+            data.modify_relation("marisa", 30)
+            ui.text("（好感 +30）", "gray")
         end
 
         -- ▼ 收尾

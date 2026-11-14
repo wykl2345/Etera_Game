@@ -225,14 +225,15 @@ return {
         check("data.set_relation(reimu,30) -> true", data.set_relation("reimu", 30), true)
         check("  -> get_relation", data.get_relation("reimu"), 30)
         check("data.set_relation(reimu,200) -> true", data.set_relation("reimu", 200), true)
-        check("  -> 上限钳制到 100", data.get_relation("reimu"), 100)
+        -- 好感度不再钳制（阶段靠阈值与突破事件推进，数值可一直累积）
+        check("  -> 无上限，保持 200", data.get_relation("reimu"), 200)
         check("data.set_relation(player) -> false", data.set_relation("player", 10), false)
 
         check("data.modify_relation(reimu,-40) 返回值",
-              data.modify_relation("reimu", -40), 60)
-        check("  -> get_relation", data.get_relation("reimu"), 60)
-        check("data.modify_relation(reimu,-500) 下限钳制",
-              data.modify_relation("reimu", -500), -100)
+              data.modify_relation("reimu", -40), 160)
+        check("  -> get_relation", data.get_relation("reimu"), 160)
+        check("data.modify_relation(reimu,-500) 无下限",
+              data.modify_relation("reimu", -500), -340)
 
         data.set_stat("marisa", "relation", 25)
         check("data.set_stat char.relation 转发到好感",

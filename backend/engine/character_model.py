@@ -32,6 +32,8 @@ class CharacterTemplate:
     tags: List[str] = field(default_factory=list)
     default_flags: Dict[str, Any] = field(default_factory=dict)
     events: List[str] = field(default_factory=list)
+    # 喜欢的物品 id：送礼时好感 ×1.5（见 ws_gateway.handle_gift）
+    favorite_items: List[str] = field(default_factory=list)
 
 
 class CharacterModel:
@@ -119,4 +121,5 @@ class CharacterModel:
             tags=list(data.get("tags", [])),
             default_flags=dict(data.get("default_flags", {})),
             events=list(data.get("events", [])),
+            favorite_items=list(data.get("favorite_items", []) or []),
         )

@@ -22,7 +22,7 @@ return {
         if result.won then
             ui.text("你击败了史莱姆，获得了奖励！", "yellow")
             data.modify_stat("player", "money", result.score or 10)
-            data.modify_relation("marisa", 2)
+            data.modify_relation("marisa", 20)
         else
             ui.text("你被史莱姆击败了，灰溜溜地逃走了……", "red")
         end
