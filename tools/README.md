@@ -6,6 +6,42 @@
 > `comfyui_generate.py` / `process_assets.py` 是本地 ComfyUI 时期的遗留脚本，保留备查、不再作为主流程。
 > 当前立绘后处理用 `process_sprite.py`（见下）。
 
+> **⚠ 铁律：生成出来的资源属于「生成它的那个号」。**
+> 站点「换号」或额度到期后，图会显示「This image was deleted」，接口回 `403 user_mismatch` ——
+> 到时候再回来捞，一张都捞不到（2026-11-14 实测：旧会话里的原图全失效）。
+> 所以每轮生成完就三件事：**筛选 → 立刻下载 → 按规格落位**，别攒。
+> 只有归档进 `resources/` 的才在 git 里，那才是安全的。
+
+## 取生成物：`gpt_fetch.py`
+
+ChatGPT 网页版生成完的图 / wav，不用手点「下载」——直接从会话里按 id 抓：
+
+```bash
+.venv/bin/python tools/gpt_fetch.py list                       # 最近会话 id / 标题
+.venv/bin/python tools/gpt_fetch.py assets last                # 这个会话里有什么：图（尺寸/大小）+ sandbox wav
+.venv/bin/python tools/gpt_fetch.py get last --images          # 下载全部图 → incoming/gpt-raw/<cid>/
+.venv/bin/python tools/gpt_fetch.py get <cid> --files          # 下载全部 wav
+.venv/bin/python tools/gpt_fetch.py get last --image file_xxx  # 只要某一张
+```
+
+下载完直接交给后处理（内部调用 `process_scene.py` / `process_sprite.py` / `bgm.py`，规格不符会被拒）：
+
+```bash
+.venv/bin/python tools/gpt_fetch.py place image --src incoming/gpt-raw/x/a.png \
+    --kind background --name shrine                # → resources/images/backgrounds/shrine.png
+.venv/bin/python tools/gpt_fetch.py place image --src .../a.png \
+    --kind character --char reimu --expr normal    # → resources/images/characters/reimu/normal.png
+.venv/bin/python tools/gpt_fetch.py place audio --src .../x.wav --id shrine_day
+#   → resources/audio/music/shrine_day.wav（prepare 归一化 + 无缝循环，随后自动 analyze 复检）
+```
+
+- cookie 自动从 `~/.dsh/browser-profile/Default/Cookies` 解（headless 下 v10 = AES-128-CBC +
+  PBKDF2('peanuts')，明文前 32 字节是 host 摘要）；也可 `--profile` / `--cookie-file` 指定。
+- 零第三方依赖：HTTP 用 urllib，解密用系统 openssl（装了 cryptography 则优先用它）。
+- 实测（2026-11-14）：`get` 重取 72s 森林神社 BGM → `place audio` 产出与仓库里
+  `resources/audio/music/shrine_day.wav` **sha256 完全一致**；图片 1536×1024 → 1920×1080 与手工流程一致。
+- `--dry-run` 先看要执行什么；`--json` 给脚本用；单测在 `backend/tests/test_gpt_fetch.py`。
+
 ## 立绘去背 / 规范化
 
 `process_sprite.py` 把 ChatGPT 产出的立绘处理成引擎规格：
@@ -90,7 +126,7 @@ Hub 系统栏 → **「自检」** 按钮。
 
 ## 覆盖范围
 
-52 条指令（不含 `minigame.*`）：
+52 条指令（= 55 − `minigame.start` − `ui.cg` / `ui.cg_off`；这三条要前端配合，自检覆盖不了）：
 
 | 组 | 数量 | 指令 |
 |---|---|---|
@@ -100,7 +136,7 @@ Hub 系统栏 → **「自检」** 按钮。
 | `event.*` | 3 | emit / listen / after_days |
 | `util.*` | 5 | random / random_range / log / debug / sleep |
 
-断言覆盖正常路径 + 边界：属性钳制（hp 上下限）、好感度钳制（±100）、`core` 命名空间拒写、`modify_stat` 增量语义、`list_characters` 返回真 Lua table（`#`/`ipairs`）、
+断言覆盖正常路径 + 边界：属性钳制（hp/mp/stamina 钳到 0~max）、好感度**无上下限**（ADR-0011）、`core` 命名空间拒写、`modify_stat` 增量语义、`list_characters` 返回真 Lua table（`#`/`ipairs`）、
 `char:` 命名空间隔离、不存在角色/物品的返回约定、`random_range` 反序自动交换、`get_stat`
 未知键走默认值等。
 
@@ -112,5 +148,9 @@ Hub 系统栏 → **「自检」** 按钮。
 
 ## 已知偏差（剧本会打印，不判失败）
 
-- `world.set_time` / `world.set_location` 不自动 emit `on_time_change` / `on_location_change`（事件名已预留，无触发点）
-- `event.after_days` 为惰性占位，只写入 `temp`，不会真正延迟触发
+- `event.after_days` **尚未实现**：只把回调登记进 `temp`（不入存档），调用时引擎打 WARNING；
+  「几天后再说」请用 `data.set_flag` 记日期 + Hub `require_day_min` / 剧本内天数比较
+- 系统动作（Hub 移动 / 回家 / 睡觉 / 下一天）**不** emit `on_location_change` / `on_time_change`
+  —— 它们跑在 asyncio 主循环，同步跑 Lua 监听者会死锁；只有剧本调 `world.set_time` /
+  `world.set_location` 才发（payload `{old,new}`）。原因与待办见
+  `docs/planning/2026-11-14-引擎一致性审计.md` 第二节 / T4

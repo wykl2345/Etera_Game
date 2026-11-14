@@ -1,6 +1,6 @@
 # Etera_Game 开发进度记录
 
-> 更新: 2026-11-11 | 状态: 引擎平台完成（Phase 1-4 全达成），内容创作中——文本层规范 v2 落地（ADR-0010）
+> 更新: 2026-11-14 | 状态: 引擎平台完成（Phase 1-4 全达成），内容创作中——文本层规范 v2 落地（ADR-0010）；引擎一致性审计第 1 批完成（`docs/planning/2026-11-14-引擎一致性审计.md`）
 
 ---
 
@@ -10,24 +10,31 @@ Etera_Game 前后端分离重构：Python 引擎核心（Lua 沙箱 + 事件总�
 
 ```
 ✅ Phase 1 后端引擎     ✅ Phase 2 最小前端     ✅ Phase 3 存档/状态栏     ✅ Phase 4 打磨/小游戏
-✅ 后端 165 测试全绿    ✅ 前端 type-check + build    ✅ 联调验收（dev.sh 一键启动）
+✅ 后端 233 测试全绿    ✅ 前端 type-check + build    ✅ 联调验收（dev.sh 一键启动）
 ```
 
 ## 二、完成度评估
 
 | 模块 | 完成度 | 说明 |
 |---|---|---|
-| 后端引擎核心 | **97%** | 两级场景（区域→地点）+ 数据驱动物品/商店目录， Lua 沙箱（lupa54 + 安全限制 + Mock 降级）、55 指令 API 白名单、线程池调度器（Future 挂起/恢复）、事件总线（支持剧本声明 priority）、分层状态（core 保护）、剧本加载、GameContext 序列化 |
+| 后端引擎核心 | **97%** | 两级场景（区域→地点）+ 数据驱动物品/商店目录， Lua 沙箱（lupa54 + 安全限制 + Mock 降级）、55 指令 API 白名单、线程池调度器（Future 挂起/恢复）、事件总线（支持剧本声明 priority）、分层状态（core 保护）、剧本加载、GameContext 序列化、全局配置读取（`engine/settings.py`，仅新游戏初始状态，ADR-0012） |
 | 后端存档系统 | **94%** | 版本化 JSON（2.0.0）+ 迁移链（1.0→2.0）+ 原子写入 + 备份 + 20 槽 + 快速存档 + **对话快照**（读档还原文本/背景/立绘）；断线恢复未做（记录意图） |
 | WS 网关/协议 | **94%** | 场景移动（`game.move`）/ 睡觉（`game.sleep`）/ 行动成本判定， 单连接单会话、queue 串行发送、requestId 机制、status.sync 推送、存档/小游戏消息、`game.emit_event`（前端主动触发剧本）、**移动/回家时立即推 `ui.background_set`**、存读档一致性校验（对话中拒绝存读档）；无断线重连 |
 | 前端叙事界面 | **93%** | 全屏 CG 特写（ui.cg）、行间停顿节奏控制， 文本流（逐字打印 + 段落点击推进 + 快进）、选项、真实立绘/背景（**靠右半身、裁大腿以下**）、**文本/视觉指令时序队列**、输入、小游戏覆盖层触发 |
 | 前端系统界面 | **92%** | **Hub 行动枢纽**（角色卡片 + 剧本注册的行动按钮 + 数值条件锁定）、主菜单、状态栏、存档界面（**覆盖已有槽位需确认**）、设置面板（localStorage）；**UI 状态机**（根界面 + Overlay Host + panel + 空壳防护，ADR-0008/0009）；后端断线显示恢复遮罩 |
 | 小游戏 | **60%** | Canvas 独立层架构验证（注册表 + MinigameHost + 结果回传）；仅 1 个原型（史莱姆回合制） |
 | 内容资产 | **48%** | 19 个 Lua 剧本：灵梦完整主线（4 段突破 + 送礼 + 修行/早晨）、**灵梦日常对话扩写为 6 阶段 / 90 话题 / 354 行**、魔理沙基础互动、日常事件、序章、自检：序章 / 咖啡店 / 蘑菇事件 / **早晨问候（每日）** / 演示 + DSL 自检；日常事件链已跑通（day 2 起每天早晨 + day≥3 蘑菇 + day≥5 咖啡店）；**图片素材 16/16 已重制**（立绘/头像/背景/CG + 1 张额外 CG，2026-11-03）；音频：`music/shrine_day.wav` 已入库（归一化 + 无缝循环），其余全空。**2026-11-11**：文本层规范 v2（ADR-0010）+ 存量回修（morning 分支结算、gray 归位、魔理沙 `orange`）；神社留宿门控（`story_03` 后 `can_sleep`）；新物品「博丽神社的御守」。**2026-11-14**：约会场景 5 篇（庙会/魔法森林/雨/自宅/后山，Hub order 34~38，口径见 `docs/约会场景设计.md`）+ 11 项回归测试 |
-| 测试 | **98%** | 后端 187 项（事件/状态/调度/存档/WS 端到端 + event payload 回归 + 存读档一致性 + 对话快照 + 日常事件链 + 场景背景映射 + 道具概率效果 + 留宿门控 + **文本规范检查 7 项**：`backend/tests/test_text_spec.py` + **礼物预算 4 项**）；前端 27 项 store 测试（Vitest：Overlay 生命周期/迟到实例/迟到消息/事件匹配/Hub 背景/视觉指令时序/读档面板/转移日志）；e2e-check.mjs 仍为手工联调 |
-| 文档体系 | **95%** | CONTEXT（词汇，含文本层 4 术语 + 礼物预算）/ architecture / requirements（PRD）/ references（坑位）/ ADR×11 / DSL 契约（55 指令，全项目口径已统一）/ 美术提示词包 / 美术素材待办 / 灵梦线创作包 / **文本规范 v2**（行级 + 分档篇幅 + 角色色表）/ 文风原典 / 写手预设 / planning |
+| 测试 | **98%** | 后端 233 项（事件/状态/调度/存档/WS 端到端 + event payload 回归 + 存读档一致性 + 对话快照 + 日常事件链 + 场景背景映射 + 道具概率效果 + 留宿门控 + **文本规范检查 7 项**：`backend/tests/test_text_spec.py` + **礼物预算 4 项**）；前端 27 项 store 测试（Vitest：Overlay 生命周期/迟到实例/迟到消息/事件匹配/Hub 背景/视觉指令时序/读档面板/转移日志）；e2e-check.mjs 仍为手工联调 |
+| 文档体系 | **95%** | CONTEXT（词汇，含文本层 4 术语 + 礼物预算）/ architecture / requirements（PRD）/ references（坑位）/ ADR×12（+0012 配置事实来源）/ DSL 契约（55 指令，全项目口径已统一，2026-11-14 对齐实现）/ 美术提示词包 / 美术素材待办 / 灵梦线创作包 / **文本规范 v2**（行级 + 分档篇幅 + 角色色表）/ 文风原典 / 写手预设 / planning |
 
-**总体评估**：引擎平台 ~85%，内容创作 ~15%。开发阶段（Phase 1-4）结束，进入内容阶段（写剧本 / 补音频 / 加小游戏）。
+**总体评估**：引擎平台 ~86%，内容创作 ~15%。开发阶段（Phase 1-4）结束，进入内容阶段（写剧本 / 补音频 / 加小游戏）。
+
+**2026-11-14 引擎一致性审计（第 1 批）**：`docs/planning/2026-11-14-引擎一致性审计.md`
+- `Data/config/game_settings.yaml` 从「没人读的死配置」变成真配置（只接 `game.start_*`，默认值与旧硬编码一致）→ ADR-0012
+- `world.set_time` / `world.set_location` 现在真的 emit `on_time_change` / `on_location_change`（值变化才发，payload `{old,new}`）
+- `event.after_days` 调用会打 WARNING（仍未实现，不再静默假装成功）
+- 去掉测试里的 `coroutine 'Queue.put' was never awaited` 噪音
+- `DSL.txt` 按实现重写：场景两级结构、Hub 的 `require_time`/`require_day_min`、relation 无上下限、`set_stat` 钳制语义
 
 ## 三、踩坑记录（开发全过程的坑）
 
@@ -56,7 +63,8 @@ Etera_Game 前后端分离重构：Python 引擎核心（Lua 沙箱 + 事件总�
 | websockets 14+ API 变更 | 旧 `(ws, path)` 回调移除、新 asyncio 命名空间 | `from websockets.asyncio.server import serve`，单参数回调 |
 | WS 网关 `game.start` await 死锁 | `asyncio.to_thread` 阻塞消息循环，收不到 choice.made | 改为 fire-and-forget 提交 executor（不 await） |
 | 单 worker executor 被挂起脚本占用 | 回主菜单后再次 game.start 排队永不执行 → 空对话 | `game.abort` 消息：stop_all 中止挂起脚本释放线程 |
-| 挂起中重启/断开 → 日志 ERROR `Future exception was never retrieved` | 选项界面点「开始新游戏」或直接关标签页时后端打印 `ScriptAbortedError` 堆栈（功能正常，纯噪音） | **未修**：脚本线程的 Future 异常无人 retrieve；需在 executor 提交处吞掉/记录已知中止异常 |
+| 挂起中重启/断开 → 日志 ERROR `Future exception was never retrieved` | 选项界面点「开始新游戏」或直接关标签页时后端打印 `ScriptAbortedError` 堆栈（功能正常，纯噪音） | 已修：executor 提交处统一挂 `_drain_future`，`ScriptAbortedError` 降为 info（restart/断线属预期）；**文档此前一直记为未修，2026-11-14 审计纠正** |
+| 测试输出 `RuntimeWarning: coroutine 'Queue.put' was never awaited` | `WSOutput.send` 在事件循环已关闭/未运行时仍 `run_coroutine_threadsafe`，协程永不 await，GC 时刷警告 | `send()` 先判 `loop is None / is_closed() / not is_running()`，不满足直接丢弃（2026-11-14） |
 | 新游戏不重置状态 | 二次 game.start 时 intro_completed 残留 → 序章不触发 | `reset_game`（stop_all + ctx.reset + 重载角色） |
 
 ### 前端 / Vue 类
@@ -118,6 +126,7 @@ Etera_Game 前后端分离重构：Python 引擎核心（Lua 沙箱 + 事件总�
 | 改了后端行为却没生效 | 音乐还是不播，但代码看着没问题 | Python 进程不热重载，旧 `dev.sh` 仍在跑老逻辑；改 `ws_gateway.py`/`scenes.py` 后必须重启 |
 | 生成曲峰值 -20 dBFS、尾部淡出 | 进游戏几乎听不见，循环点有静音空档 | `tools/bgm.py analyze/prepare`：归一化到 -3 dBFS + 尾部 0.5s 交叉淡化做无缝循环 |
 | 自动播放策略 | 首次 `play()` 被浏览器拦下，静默失败 | `audio.ts` 捕获 `NotAllowedError`，挂到下一次点击/按键重试 |
+| 生成曲只给了个网页下载按钮 | 没法在流水线里自动取文件 | 会话 JSON 里有 `sandbox:/mnt/data/xxx.wav`；`/backend-api/conversation/{cid}/interpreter/download` 换签名地址，带 cookie `curl` 取。已工具化：`tools/gpt_fetch.py get --files` / `place audio`；实测重取 + `prepare` 与 `shrine_day.wav` sha256 一致（见 `音频规范.md` §5） |
 
 ### 文本层类
 
@@ -131,6 +140,15 @@ Etera_Game 前后端分离重构：Python 引擎核心（Lua 沙箱 + 事件总�
 | 指令数四处不一致 | README 53 / requirements 53 / CONTEXT 37 / progress 41 / 代码与 DSL.txt 55 | 全项目统一 55（`api_bridge.py` docstring 一并修） |
 | 规范靠人审必漏 | 文本规范 §7 清单存在，但存量里已积了空行、超档篇幅、gray 误用 | 新增 `tools/check_text.py` + 一条 pytest，机械可判定的全部交给脚本 |
 
+### 配置 / 契约类
+
+| 坑 | 现象 | 解决 |
+|---|---|---|
+| `game_settings.yaml` 是死配置 | 写着 `max_relation: 100` / `actions_per_day: 3` / `start_location: hakurei_shrine` / `auto_save_interval: 300`，全都没有代码读取；改它不生效，读它的人却以为规则如此 | 新增 `engine/settings.py` 只接 `game.start_*`（默认值等于旧硬编码），其余字段改成注释说明；新增 ADR-0012「配置事实来源」：加字段必须三件套（读取代码 + 测试 + 文档） |
+| 事件名声明了但没有触发点 | `EventBus` 预注册 `on_time_change` / `on_location_change`，DSL 也写着，实际 `world.set_time/set_location` 一个都不发 | 两个 API 在值变化时 emit（payload `{old,new}`）；**系统动作（移动/回家/睡觉/下一天）故意不发** —— 它们跑在主循环，同步跑 Lua 监听者会死锁（登记为待办 T4） |
+| `event.after_days` 静默假成功 | 只写进 `temp` 就返回，写手以为三天后会自动触发；`temp` 还不入存档 | 调用时打 WARNING（已登记、不触发、不入存档），DSL/selftest/tools 文档同步写明未实现 |
+| DSL 与实现漂移（先写文档后加功能留下的） | 场景表文档写成单层 `adjacent`（真实是 region→scene 两级）；`require_time`/`require_day_min` 已实现却没写进 DSL；`set_relation` 还写着 -100~100 | 2026-11-14 按代码重写 DSL 对应章节，并把「改引擎行为 = 改 DSL」写进审计文档的协作约定 |
+
 ### 文档 / 流程类
 | 坑 | 现象 | 解决 |
 |---|---|---|
@@ -140,6 +158,7 @@ Etera_Game 前后端分离重构：Python 引擎核心（Lua 沙箱 + 事件总�
 | e2e 脚本端口漂移 | 测试用 8799，dev.sh 用 8765 | 统一 8765（dev.sh 默认端口） |
 | PowerShell heredoc 转义 | `cat <<'EOF'` 传参被 PowerShell 吃掉 | write_file（Windows 侧）+ cp 同步 WSL |
 | 本地 ComfyUI 出图质量不足 | RTX 3050 Ti 4GB 只能稳定出 624×912 / 768×432；人物一致性靠 seed 漂移，CG 构图崩 | 改用 ChatGPT Plus + 角色设定图参考；提示词包 `docs/美术提示词.md`；本地脚本归档（ADR-0007） |
+| 历史上生成过的图取不回来 | 旧会话里图片显示「This image was deleted」，`/backend-api/files/{id}/download` 回 `403 user_mismatch` | 生成图属于**生成它的那个账号**，站点「换号」后即失效 → 生成后当轮就下载归档（`tools/gpt_fetch.py get`，通道见 `美术素材待办.md`）；已归档的 17 张在 git 里，不受影响 |
 
 ## 四、Git 留档版本
 
@@ -169,7 +188,6 @@ git show pre-web-refactor:tests/test_event_bus.py
 - **对话中途存档**：当前禁止（Lua 栈无法序列化），只能在事件边界存；已实现对话快照（`dialogue` 段）让读档还原画面，见 `docs/architecture.md` §4.6
 - ~~日常事件在真实游玩中无法触发~~：已补工具条「下一天」按钮（`game.day_advance`），
   并新增每日早晨问候剧本；door 见 `docs/architecture.md`
-- **挂起中重启的日志噪音**：`Future exception was never retrieved`，功能正常但应吞掉（见踩坑表）
 - **前端自动化测试**：store 层 27 项（`cd frontend && npm test`）；组件/E2E 仍以 `e2e-check.mjs` 手工联调为主
 - **小游戏**：仅 1 个原型；肉鸽（杀戮尖塔式）未开始
 - **P4 未做**：Overlay Host 已支持小游戏，但还没有非小游戏模块 + 独立最小 Mod 复用同一份契约
@@ -179,7 +197,9 @@ git show pre-web-refactor:tests/test_event_bus.py
 ## 六、下一步建议
 
 > 详细的下一步方向（A 文本填充 / B 可玩性闭环 / C 工程质量 + 待拍板事项）见
-> `docs/planning/2026-11-12-下一步开发方向.md`。
+> `docs/planning/2026-11-12-下一步开发方向.md`；引擎侧待办池见
+> `docs/planning/2026-11-14-引擎一致性审计.md` 第三节（T1 after_days / T2 断线恢复 /
+> T3 属性默认值合并 / T4 系统动作事件 / T5 check_text 校验 Hub 字段）。
 
 1. **文本填充（当前主线）**：先回修存量（已完成）→ 再按好感档位逐档写新事件，**每档 2 个**：
    - 1→2（好感 10~29）：一起喝茶、赛钱箱、扫落叶前传

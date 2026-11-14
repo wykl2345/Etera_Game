@@ -25,8 +25,8 @@ Emuera/ERA 风格叙事文字冒险游戏引擎，前后端分离架构。
 | `docs/美术提示词.md` | ★ 可直接粘贴的 ChatGPT Plus 提示词包（角色设定/立绘/背景/CG） |
 | `docs/美术素材待办.md` | ★ 图片素材待办/验收/归档表（唯一状态表） |
 | `docs/音频规范.md` | ★ BGM/音效规格与循环规则 + `tools/bgm.py` 体检/预处理流程 |
-| `docs/planning/` | 阶段性设计共识 + UI 空壳 Bug 研究 + **2026-11-12 下一步开发方向**（当前路线图） |
-| `docs/adr/` | 决策记录 0001-0010 |
+| `docs/planning/` | 阶段性设计共识 + UI 空壳 Bug 研究 + **2026-11-12 下一步开发方向**（当前路线图）+ **2026-11-14 引擎一致性审计**（引擎侧交接表：改了什么/待办池/协作约定） |
+| `docs/adr/` | 决策记录 0001-0012（0012 = 配置事实来源边界） |
 | `DSL.txt` | Mod 契约：55 个 Lua 指令（协议基准，不得变更语义） |
 | `docs/archive/v1/` | v1 文档归档（含 UI 模式栈 PRD；完整源码见 git tag `pre-web-refactor`） |
 
@@ -48,6 +48,10 @@ python3 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt
 cd frontend && npm install && npm run dev   # Phase 2 后可用
 cd frontend && npm test                     # store 状态机回归（Vitest）
 
+# 美术/音频生成物取回（ChatGPT 会话 → incoming/gpt-raw/ → resources/）
+.venv/bin/python tools/gpt_fetch.py list
+.venv/bin/python tools/gpt_fetch.py get last --images
+
 # 端口被占用时的开发覆盖（后端换到 8767/8768 后）：
 # http://127.0.0.1:5173/?wsPort=8767&assetPort=8768
 ```
@@ -64,4 +68,5 @@ cd frontend && npm test                     # store 状态机回归（Vitest）
 - 🎨 美术生产改为 ChatGPT Plus + 提示词包（`docs/美术提示词.md`），本地 ComfyUI 流水线归档（ADR-0007）
 - 🧭 UI 状态机加固：根界面 + 覆盖层，空栈 pop / 迟到消息等空壳路径已修复（ADR-0008）
 - 🪟 P3 Overlay Host：小游戏迁为覆盖层模块，主界面不卸载，结果/取消可回传（ADR-0009）
+- 🧩 引擎一致性审计第 1 批（2026-11-14）：`game_settings.yaml` 接入 `game.start_*`（ADR-0012）、`on_time_change`/`on_location_change` 补触发点、`DSL.txt` 对齐实现 —— 见 `docs/planning/2026-11-14-引擎一致性审计.md`
 
