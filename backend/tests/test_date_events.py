@@ -1,6 +1,6 @@
 """约会事件（date_*）回归：Hub 门槛、三档分支后果、完成隐藏。
 
-覆盖 5 个约会场景（夜市 / 森林 / 雨 / 自宅 / 后山），每个场景跑一遍三选一，
+覆盖 5 个约会场景（庙会 / 森林 / 雨 / 自宅 / 后山），每个场景跑一遍三选一，
 校验好感增量、物品、地点/时段切换与完成旗标。
 """
 import threading
@@ -69,8 +69,8 @@ def _relations(bundle):
 
 # (事件名, hub 文案, 首个选项, 好感门槛, 前置 flag, 完成 flag, 期望地点, 期望时段, 三个分支好感增量)
 CASES = [
-    ("story:reimu_date_nightmarket", "带她去夜市", "买一串团子",
-     700, "story_02_done", "date_nightmarket_done", "market", "evening", (40, 30, 14)),
+    ("story:reimu_date_market", "带她赶庙会", "买一串团子",
+     700, "story_02_done", "date_market_done", "market", "afternoon", (40, 30, 14)),
     ("story:reimu_date_forest", "陪她去采菌子", "跟紧她走",
      700, "story_02_done", "date_forest_done", "magic_forest", "afternoon", (40, 30, 16)),
     ("story:reimu_date_rain", "雨天去看她", "外套先给她披着",
@@ -89,12 +89,12 @@ class TestDateHubGating:
         b, _ = _bundle(tmp_path)
         b.ctx.set_character_relation("reimu", 690)
         events = {x["event"] for x in _hub_payload(b)["buttons"]}
-        assert "story:reimu_date_nightmarket" not in events
+        assert "story:reimu_date_market" not in events
 
         b.ctx.set_character_relation("reimu", 700)
         b.ctx.set_global_flag("reimu", "story_02_done", True)
         rows = {x["event"]: x for x in _hub_payload(b)["buttons"]}
-        assert rows["story:reimu_date_nightmarket"]["available"] is True
+        assert rows["story:reimu_date_market"]["available"] is True
         assert rows["story:reimu_date_forest"]["available"] is True
         # 恋爱档的两个场景仍需要 story_03_done
         assert "story:reimu_date_rain" not in rows
@@ -104,7 +104,7 @@ class TestDateHubGating:
         b.ctx.set_character_relation("reimu", 1500)
         b.ctx.set_global_flag("reimu", "story_02_done", True)
         rows = {x["event"] for x in _hub_payload(b)["buttons"]}
-        assert "story:reimu_date_nightmarket" in rows
+        assert "story:reimu_date_market" in rows
         assert "story:reimu_date_rain" not in rows, "未完成 3/4 不应出现恋爱档约会"
 
         b.ctx.set_global_flag("reimu", "story_03_done", True)
@@ -116,9 +116,9 @@ class TestDateHubGating:
         b, out = _bundle(tmp_path)
         b.ctx.set_character_relation("reimu", 800)
         b.ctx.set_global_flag("reimu", "story_02_done", True)
-        _play(b, out, "story:reimu_date_nightmarket", "买一串团子", 1)
+        _play(b, out, "story:reimu_date_market", "买一串团子", 1)
         events = {x["event"] for x in _hub_payload(b)["buttons"]}
-        assert "story:reimu_date_nightmarket" not in events
+        assert "story:reimu_date_market" not in events
 
 
 class TestDateBranches:
@@ -140,11 +140,11 @@ class TestDateBranches:
             assert b.ctx.get_location() == loc
             assert b.ctx.get_time_of_day().value == tod
 
-    def test_nightmarket_gives_dango(self, tmp_path):
+    def test_market_gives_dango(self, tmp_path):
         b, out = _bundle(tmp_path)
         b.ctx.set_character_relation("reimu", 800)
         b.ctx.set_global_flag("reimu", "story_02_done", True)
-        _play(b, out, "story:reimu_date_nightmarket", "买一串团子", 1)
+        _play(b, out, "story:reimu_date_market", "买一串团子", 1)
         assert b.ctx.get_item_count("团子") == 1
 
     def test_forest_gives_mushroom(self, tmp_path):
