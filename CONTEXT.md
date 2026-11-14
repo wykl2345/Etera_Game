@@ -78,6 +78,11 @@ _Avoid_: 记录、进度文件
 执行 Lua 剧本的协程调度核心，负责"脚本暂停等待玩家输入"的挂起/恢复。
 _Avoid_: 脚本运行器、执行器
 
+**全局配置 (game settings)**:
+`Data/config/game_settings.yaml` 中**引擎真正读取**的部分（当前只有 `game.start_day` /
+`start_time_of_day` / `start_location`）。其余 YAML 字段仅为说明，改动不影响行为。
+_Avoid_: 设置项、配置文件（泛指）
+
 **API 白名单 (API Bridge)**:
 Lua 沙箱中唯一可调用的受限指令集（55 个），Mod 的编程边界。
 _Avoid_: 接口层、桥接层

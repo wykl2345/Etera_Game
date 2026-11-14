@@ -553,9 +553,19 @@ class LuaAPI:
         self._bus.emit(str(event_name), **kwargs)
 
     def _event_after_days(self, days: int, callback: Callable) -> None:
-        """惰性实现：存 temp，触发逻辑 Phase 3（对齐 v1 占位）。"""
+        """延时事件 —— **尚未实现**，只登记不触发（诚实告警，避免写手误以为会跑）。
+
+        历史上它静默写进 temp 就返回：写手以为「3 天后自动触发」，实际永远不触发，
+        且 temp 不入存档，读档后连登记都没了。现在调用会打一条 WARNING；
+        真要落地需要「天推进时扫描到期回调」的驱动器，属于功能项（见审计文档待办）。
+        """
+        trigger_day = self._ctx.get_day() + int(days)
         key = f"delayed_event_{time.monotonic_ns()}"
-        self._ctx.set_temp(key, {"callback": callback, "trigger_day": self._ctx.get_day() + int(days)})
+        self._ctx.set_temp(key, {"callback": callback, "trigger_day": trigger_day})
+        logger.warning(
+            "event.after_days 尚未实现：已登记第 %d 天到期，但不会自动触发（仅 temp，不存档）",
+            trigger_day,
+        )
 
     def _event_listen(self, event_name: str, handler: Callable) -> None:
         self._bus.subscribe(str(event_name), handler)
@@ -603,12 +613,31 @@ class LuaAPI:
         return self._ctx.get_time_of_day().value
 
     def _world_set_time(self, time_str: str) -> None:
-        self._ctx.set_time_of_day(str(time_str))
+        """改时段并 emit on_time_change（from/to）。
+
+        注意：只有**剧本**改时段才发这个事件。Hub 行动推进时段、下一天、睡觉
+        这些系统动作在主循环里执行，同步跑 Lua 监听者会卡住事件循环（监听者
+        若调 ask_choice 就是死锁），所以它们不发（见 docs/architecture.md §4.6.0）。
+        """
+        old = self._ctx.get_time_of_day().value
+        new = str(time_str)
+        self._ctx.set_time_of_day(new)
         self._push_status()
+        if new != old:
+            self._bus.emit("on_time_change", old=old, new=new)
 
     def _world_get_location(self) -> str:
         return self._ctx.get_location()
 
     def _world_set_location(self, location: str) -> None:
-        self._ctx.set_location(str(location))
+        """改地点并 emit on_location_change（from/to）。
+
+        与 set_time 同理：系统动作（game.move / game.home）不发这个事件。
+        `on_scene_change` 在本引擎里与 on_location_change 同义，暂不重复发。
+        """
+        old = self._ctx.get_location()
+        new = str(location)
+        self._ctx.set_location(new)
         self._push_status()
+        if new != old:
+            self._bus.emit("on_location_change", old=old, new=new)

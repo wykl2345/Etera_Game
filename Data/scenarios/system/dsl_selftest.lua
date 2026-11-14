@@ -322,7 +322,7 @@ return {
         call("event.after_days(3,fn) 不抛异常", function()
             event.after_days(3, function() ui.text("（3 天后回调）", "gray") end)
         end)
-        ui.text("   [INFO] event.after_days 为惰性占位，不会真正延迟触发", "gray")
+        ui.text("   [INFO] event.after_days 尚未实现：只登记不触发，引擎会打 WARNING", "gray")
 
         -- ═══════════════════════════════════════════════
         -- 七、util.* （5）
@@ -373,8 +373,8 @@ return {
             end
         end
 
-        ui.text("  注：set_time/set_location 不 emit 事件、after_days 为惰性占位"
-                .. "（见 tools/README.md）", "gray")
+        ui.text("  注：系统动作不 emit on_time_change/on_location_change（剧本调 world.* 才发）、"
+                .. "after_days 尚未实现（见 tools/README.md）", "gray")
 
         -- ── 恢复状态 ────────────────────────────────────
         world.set_day(orig_day)

@@ -1,48 +1,44 @@
 # Etera_Game 游戏全局配置
-# 对应设计文档中的 /data/config/game_settings.yaml
+#
+# ⚠ 引擎读取边界的铁律（ADR-0012）：
+#   **只有本文件里被 backend/engine/settings.py 读取的字段会改变行为。**
+#   想加新配置：先加读取代码 + 测试，再写进本文件；不许留"看着能配、实际没人读"的死项。
+#
+# 当前真正被读取的只有 game.start_*（新游戏初始状态）。
+# 其余内容仅供人看：改它们不会影响游戏。
 
-# 引擎版本
-engine_version: "1.2.0"
+# 引擎版本（与 DSL.txt 头部保持一致；不是存档版本号 —— 存档版本见
+# backend/engine/save_manager.py 的 CURRENT_VERSION）
+engine_version: "2.2.0"
 
-# 游戏基本设置
+# 新游戏初始状态（被 settings.py 读取）
 game:
   title: "Etera_Game"
   description: "基于Lua脚本的叙事游戏引擎"
-  start_location: "hakurei_shrine"
+  # 地点 id 必须存在于 Data/config/scenes.yaml，否则启动日志会告警并落到未知地点
+  start_location: "home"
   start_day: 1
+  # morning / afternoon / evening / night / dawn
   start_time_of_day: "morning"
 
-# 角色系统设置
-character:
-  max_relation: 100
-  min_relation: -100
-  default_stats:
-    hp: 100
-    max_hp: 100
-    mp: 50
-    max_mp: 50
-    stamina: 100
-    max_stamina: 100
-    money: 0
-    exp: 0
-    level: 1
-
-# 时间系统设置
-time:
-  time_points:
-    morning: "早晨 (6:00-12:00)"
-    afternoon: "下午 (12:00-18:00)"
-    evening: "傍晚 (18:00-22:00)"
-    night: "夜晚 (22:00-6:00)"
-  actions_per_day: 3  # 每天行动次数
-
-# 存档设置
-save:
-  max_slots: 20
-  auto_save_interval: 300  # 自动保存间隔（秒）
-  max_backups: 5
-
-# 资源设置
-resources:
-  cache_size: 100
-  max_memory_mb: 512
+# ── 以下为说明性内容，引擎不读取 ───────────────────────────────────────────
+#
+# 角色属性：
+#   数值刻度不在这里配。基础属性默认值见 backend/engine/game_context.py 的 StatBlock
+#   与 character_model.py 的 _DEFAULT_STATS，单角色覆盖写在 Data/characters/*.yaml。
+#   好感度**没有上下限**、阶段阈值 350 一段 —— 见 ADR-0011 与
+#   ws_gateway._RELATION_STAGES（那是唯一事实来源，别在配置里另立一套）。
+#
+# 时间系统：
+#   一天四个时段 morning → afternoon → evening → night，角色行动各消耗一个时段，
+#   night 不再前进，靠「睡觉」进入下一天；dawn 只给剧本用。
+#   规则在代码里（ws_gateway.TIME_ORDER + docs/architecture.md §4.6.0），
+#   这里不再写 actions_per_day —— 那项从来没被读取过，且与实现矛盾。
+#
+# 存档：
+#   槽位数、备份数由 backend/engine/save_manager.py 的常量决定
+#   （MAX_SAVE_SLOTS / MAX_BACKUPS）；自动存档尚未实现。
+#
+# 资源：
+#   静态资源目录由 backend/main.py 的 --resources-dir 决定（默认 resources/），
+#   沙箱内存上限由 sandbox.MAX_MEMORY 决定。

@@ -18,6 +18,7 @@ from engine.loader import ScenarioLoader
 from engine.catalog import Catalog
 from engine.scenes import SceneRegistry
 from engine.sandbox import LuaSandbox
+from engine.settings import GameSettings
 from engine.script_runner import ScriptScheduler, UIOutput
 
 logger = logging.getLogger(__name__)
@@ -36,6 +37,7 @@ class EngineBundle:
     hub_buttons: Any = None
     scenes: Any = None
     catalog: Any = None
+    settings: Any = None
 
 
 def _apply_characters(ctx: GameContext, cm: CharacterModel) -> None:
@@ -52,16 +54,31 @@ def _apply_characters(ctx: GameContext, cm: CharacterModel) -> None:
             ctx.set_character_flag(data["id"], key, value)
 
 
+def _apply_start_state(ctx: GameContext, settings: Optional[GameSettings]) -> None:
+    """把配置里的新游戏初始状态写到 ctx（缺省与旧硬编码一致：day1/morning/home）。"""
+    if settings is None:
+        return
+    ctx.set_day(settings.start_day)
+    ctx.set_time_of_day(settings.start_time_of_day)
+    ctx.set_location(settings.start_location)
+
+
 def reset_game(bundle: "EngineBundle") -> None:
     """开始新游戏：重置全部状态 + 重载角色 + 解除中止标志。
 
     单连接可能多次 game.start，必须重置否则 flag 残留导致剧本不再触发。
+    初始天数/时段/地点来自 Data/config/game_settings.yaml 的 game.start_*
+    （没配就用 1 / morning / home，与接入配置前完全一致）。
     """
     bundle.scheduler.stop_all()  # 中止上一局残留的挂起脚本（若有）
     bundle.ctx.reset()
+    _apply_start_state(bundle.ctx, getattr(bundle, "settings", None))
     _apply_characters(bundle.ctx, bundle.character_model)
     bundle.scheduler.reset_abort()
-    logger.info("新游戏：状态已重置")
+    logger.info(
+        "新游戏：状态已重置（day=%s time=%s location=%s）",
+        bundle.ctx.get_day(), bundle.ctx.get_time_of_day().value, bundle.ctx.get_location(),
+    )
 
 
 def init_engine(
@@ -71,6 +88,7 @@ def init_engine(
     saves_dir: Any = "saves",
     debug_mode: bool = False,
     scenes_config: Any = None,
+    settings_config: Any = None,
 ) -> EngineBundle:
     """构建完整引擎（不含 WS/网络，output 由调用方注入）。"""
     bus = EventBus()
@@ -94,8 +112,14 @@ def init_engine(
 
     # 场景配置默认跟随 characters_dir 推导（scripts/characters 都是绝对路径，
     # 不能依赖当前工作目录 —— 生产里工作目录是 backend/）。
+    config_dir = Path(characters_dir).parent / "config"
     if scenes_config is None:
-        scenes_config = Path(characters_dir).parent / "config" / "scenes.yaml"
+        scenes_config = config_dir / "scenes.yaml"
+    if settings_config is None:
+        settings_config = config_dir / "game_settings.yaml"
+
+    settings = GameSettings.load(Path(settings_config))
+    _apply_start_state(ctx, settings)
 
     bundle = EngineBundle(
         bus=bus, ctx=ctx, sandbox=sandbox,
@@ -107,7 +131,15 @@ def init_engine(
             Path(characters_dir).parent / "items" / "items.yaml",
             Path(characters_dir).parent / "shops" / "shops.yaml",
         ),
+        settings=settings,
     )
     # status.sync 用中文地点名（存档/状态栏不再显示 hakurei_shrine 这种 id）
     bundle.api.scene_names = bundle.scenes.name_of
+    if not bundle.scenes.exists(settings.start_location):
+        # 配置写错地点时明确报出来，否则玩家会落在"未知地点"（Hub 无角色/无移动）
+        logger.warning(
+            "game.start_location=%s 不在场景表里（可用: %s）",
+            settings.start_location, bundle.scenes.all_ids(),
+        )
+    logger.info("全局配置: %s", settings.to_dict())
     return bundle

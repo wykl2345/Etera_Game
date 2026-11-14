@@ -1,6 +1,6 @@
 ================================================================================
             Etera_Game Lua DSL 指令参考手册
-            引擎版本: 2.2.0  最后更新: 2026-08-19（共 55 条指令）
+            引擎版本: 2.2.0  最后更新: 2026-11-14（共 55 条指令）
 ================================================================================
 
 本文档列出了Lua事件脚本中可用的全部API指令。与 Python api_bridge.py 一一对应，
@@ -45,15 +45,21 @@ priority 可选值：low / normal / high / critical（默认 normal）。
             -- 【成本类：满足门槛但暂时做不了 → 按钮变灰并显示原因】
             stamina_cost = 20,         -- 消耗体力；不足则变灰，执行后由引擎扣除
             daily_limit = 1,           -- 每天次数上限；用完变灰，跨天自动重置
+
+            -- 【时序类：不满足就隐藏按钮】（读的是系统时间，不是剧情 flag）
+            require_time = "night",    -- 只在此时段出现（morning/afternoon/evening/night/dawn）
+            require_day_min = 5,       -- 天数下限（游戏第 5 天起才出现）
         },
-
-    两条判定规则（重要）：
-      · 条件不满足（好感/flag/角色不在本场景）→ **按钮不显示**
-      · 暂时不可用（体力不足/今日次数用完）→ **按钮变灰**并给出原因
-
-    角色按钮只在该角色与玩家**同场景**时出现（见 scenes.yaml）。
         execute = function() ... end
     }
+
+三条判定规则（重要）：
+  · 条件不满足（好感/flag/时段/天数/角色不在本场景）→ **按钮不显示**
+  · 暂时不可用（体力不足/今日次数用完）→ **按钮变灰**并给出原因
+  · 角色按钮只在该角色与玩家**同场景**时出现（见 scenes.yaml）
+
+require_day_min 是"按天解锁"，require_flag 是"按剧情解锁"：日常小事件多用前者，
+剧情推进用后者。两个都写就是"且"的关系。
 
 未声明 hub 的剧本不会出现在 Hub 上（例如由 on_day_begin 自动触发的日常事件）。
 
@@ -69,33 +75,58 @@ priority 可选值：low / normal / high / critical（默认 normal）。
 一.6、场景（Scene）
 --------------------------------------------------------------------------------
 
-场景定义在 Data/config/scenes.yaml：
+场景是**两级结构**：区域（region）→ 地点（scene），定义在 Data/config/scenes.yaml：
+
+    # 顶层：没单独配 music 的地点都用这首；写 "" = 全局静音
+    default_music: shrine_day
+
+    regions:
+      human_village:
+        name: 人间之里
+        adjacent: [shrine, forest]     -- 相邻区域（引擎自动补双向）
+        entrance: home                 -- 从别处进来时落在哪个地点
 
     scenes:
       home:
         name: 自宅
+        region: human_village
         desc: 你在人间之里的小屋。
-        adjacent: [hakurei_shrine, village]   -- 可直达的相邻场景（引擎自动补双向）
-        sleep: true                          -- 可在此睡觉（恢复体力 + 推进一天）
+        sleep: true                    -- 可在此睡觉（恢复体力 + 推进一天）
+        background: home               -- resources/images/backgrounds/{id}.png
+        music: ""                      -- 本地点 BGM；不写 = 用 top-level default_music
+      hakurei_shrine:
+        name: 博丽神社
+        region: shrine
+        sleep: true
+        sleep_require_flag: reimu.story_03_done   -- 可睡觉但需该 flag（留宿门控）
+        background: shrine
+        music: shrine_day
 
 - 玩家的当前位置就是 world.get_location()，剧本可用 world.set_location 改
+- 移动规则：① 同区域任意地点互通；② 跨区域只能落到对方的 entrance
 - Hub 只显示**与玩家同场景**的角色（角色的 location 字段）
-- Hub 的「移动」只能去相邻场景；「睡觉」只在 sleep: true 的场景可用
+- 「睡觉」只在 sleep: true 且 sleep_require_flag（若有）已满足的场景出现
 - 角色的初始位置在角色 YAML 的 base_location
+- 移动 / 回家成功后引擎立即推 ui.background_set + 按地点推 BGM（剧本不用自己换背景）
 
 系统预定义事件名（参考 event_bus.py EventConstants）：
     on_game_start              游戏启动时
     on_game_end                游戏结束时
     on_day_begin               每天开始
     on_day_end                 每天结束
-    on_time_change             时段变化
-    on_location_change         位置变化
+    on_time_change             时段变化（**仅由剧本 world.set_time 触发**，带 old/new）
+    on_location_change         位置变化（**仅由剧本 world.set_location 触发**，带 old/new）
     on_save / on_load          存档/读档
-    on_scene_change            场景切换
+    on_scene_change            预留：与 on_location_change 同义，暂不单独发
     on_character_stat_changed  角色属性变化
     on_character_relation_changed  角色好感度变化
     on_dialogue_start / on_dialogue_end  对话开始/结束
     on_battle_start / on_battle_end      战斗开始/结束
+
+> 为什么系统动作（Hub 移动 / 回家 / 睡觉 / 下一天）不 emit on_location_change /
+> on_time_change：这些动作在 asyncio 主循环里执行，同步跑 Lua 监听者会把主循环卡住
+> （监听者里再调 ask_choice 就是死锁）。需要"地点变了"的副作用，请写进那个地点的剧本，
+> 或用 require_time / require_day_min 这类声明式 Hub 条件。
 
 自定义游戏事件由 event.emit() 触发，Mod之间通过事件总线解耦。
 
@@ -230,10 +261,13 @@ data.set_stat(target, stat, value)
     stat   : string  属性名
     value  : number  新值
     返回   : bool    是否成功
+    注意    : hp / mp / stamina 会被钳到 0 ~ max_*（引擎统一钳制），
+             所以 set_stat("player","hp",-10) 得到的是 0，不是"扣 10 点血"。
+             要扣血请用 modify_stat。
     示例：
         data.set_stat("player", "money", 100)         -- 设钱为100
-        data.set_stat("player", "hp", -10)            -- 扣血10点
-        data.set_stat("reimu", "relation", 50)        -- 设好感度为50（自动转发）
+        data.set_stat("player", "hp", 80)             -- 把血设为80
+        data.set_stat("reimu", "relation", 350)       -- 设好感度为350（自动转发）
 
 data.modify_stat(target, stat, delta)
     按增量修改属性，返回新值。与 modify_relation 对称。
@@ -314,12 +348,14 @@ data.sell_item(item_id, price, count?)
 data.get_relation(target)
     获取角色好感度。
     target : string  角色ID
-    返回   : number  好感度值 (-100 ~ 100)
+    返回   : number  好感度值（**无上下限**，可以一直累积，见 ADR-0011）
+    阶段门槛：敌视<-150 / 疏远 -150~-1 / 中立 0~349 / 友人 350~699 /
+              亲密 700~1049 / 恋爱 1050~1399 / 伴侣 ≥1400
 
 data.set_relation(target, value)
-    设置好感度为绝对值。
+    设置好感度为绝对值（同样无上下限钳制）。
     target : string  角色ID
-    value  : number  新值 (-100 ~ 100)
+    value  : number  新值；"把好感清零"就传 0
     返回   : bool    是否成功
 
 data.modify_relation(target, delta)
@@ -386,8 +422,10 @@ world.get_time()
     返回 : string  (morning / afternoon / evening / night / dawn)
 
 world.set_time(time)
-    设置时段。time 为上述字符串之一。
-    注：当前版本不自动 emit on_time_change（事件名已预留）。
+    设置时段。
+    注：值变化时自动 emit on_time_change（ctx.data = {old=旧值, new=新值}）；
+    值没变不发。系统动作（Hub 行动推进时段、下一天、睡觉）不经过这里，
+    因此不会发这个事件（原因见一.6 末尾说明）。
 
 world.get_location()
     获取当前位置ID。
@@ -395,8 +433,9 @@ world.get_location()
 
 world.set_location(location)
     设置当前位置。
-    注：当前版本仅更新状态并推送 status.sync，不自动 emit
-    on_location_change（该事件名已预留，尚无触发点）。
+    注：值变化时自动 emit on_location_change（ctx.data = {old=旧地点, new=新地点}）；
+    值没变不发。只推 status.sync，不自动换背景 —— 剧本要换画面请显式调
+    ui.set_background。系统动作（game.move / game.home）不经过这里。
 
 
 --------------------------------------------------------------------------------
@@ -426,7 +465,9 @@ event.after_days(days, callback)
     安排 N 天后执行回调。
     days     : number  延后天数
     callback : function 到期执行的回调
-    注：当前版本为惰性占位（仅登记到 temp，不会真正定时触发）。
+    注：**尚未实现**。目前只把回调登记进 ctx.temp（不存档），不会自动触发，
+        调用时引擎会打一条 WARNING。需要"几天后再说"的剧情，现在请用
+        data.set_flag 记日期 + Hub 的 require_day_min 或剧本内的天数比较来实现。
 
 
 --------------------------------------------------------------------------------

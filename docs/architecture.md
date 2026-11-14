@@ -169,6 +169,13 @@ hub = {
 
 因此 `hub.require_time = "night"` 这类条件有了实际意义：一天里只有推进到夜里才出现。
 
+**时段/地点变更事件只在剧本侧发**：`world.set_time` / `world.set_location` 值变化时
+emit `on_time_change` / `on_location_change`（payload `{old,new}`）。系统动作
+（Hub 移动 / 回家 / 睡觉 / 下一天）跑在 asyncio 主循环里，同步调用 Lua 监听者会阻塞
+主循环、监听者再调 `ask_choice` 即死锁，所以它们不发这两个事件 —— 需要"地点变了"的
+派生行为请写进该地点剧本，或改用声明式的 Hub 条件（详见
+`docs/planning/2026-11-14-引擎一致性审计.md` 第二节 / T4）。
+
 **物品分类与使用**（`Data/items/items.yaml`）：
 
 ```yaml
@@ -322,6 +329,7 @@ def resolve_wait(self, request_id: str, choice_index=None) -> bool:
 | `save_manager.py` | **复用** | 版本化 JSON + 迁移链，存档在服务端 `saves/` |
 | `sandbox.py` / `api_bridge.py` | **改造** | 阻塞 API 改 async，白名单指令集不变（现 55） |
 | `script_runner.py` | **重写** | 嵌套 QEventLoop → asyncio 协程 |
+| `settings.py` | **新增** | 读 `Data/config/game_settings.yaml` 的 `game.start_*`（新游戏初始状态）；其余 YAML 字段不读 —— 见 ADR-0012 |
 | `resource_manager.py` | **改造** | 文件路径 → HTTP 静态资源 URL |
 | `gui/*` (PySide6) | **废弃** | 全部由 Vue 前端替代 |
 

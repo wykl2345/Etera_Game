@@ -33,9 +33,13 @@ class WSOutput(UIOutput):
         self._queue = queue
 
     def send(self, msg: Dict[str, Any]) -> None:
-        if self._queue is None or self._loop is None:
+        loop, queue = self._loop, self._queue
+        if loop is None or queue is None or loop.is_closed() or not loop.is_running():
+            # 未挂载 / 循环已停机（测试替身、连接收尾）：直接丢弃。
+            # 不能无脑 run_coroutine_threadsafe —— 循环不跑时那个 queue.put
+            # 协程永远不会被 await，GC 时刷 RuntimeWarning: coroutine was never awaited。
             return
-        asyncio.run_coroutine_threadsafe(self._queue.put(msg), self._loop)
+        asyncio.run_coroutine_threadsafe(queue.put(msg), loop)
 
 
 class DialogueRecorder(UIOutput):
