@@ -2,6 +2,18 @@
 
 不属于游戏内容的开发辅助脚本。
 
+## 工程门禁与工作流工具（推荐首选）
+
+```bash
+python tools/resume.py                                    # 新对话冷恢复（只读状态与建议下一步）
+python tools/resume.py --task TASK-xxx                    # 查看单个工单的接力摘要
+python tools/verify.py --profile all                      # 一键全量工程门禁
+python tools/verify.py --profile engine --emit-evidence TASK-xxx  # 跑门禁并产出验收证据
+python tools/check_data.py                                # YAML 严格重复键 / 跨表引用 / Hub / ADR-0011/0012
+python tools/check_workflow.py --check-board              # 工单协议校验 + board.md 同步校验
+python tools/check_workflow.py --render-board             # 从 docs/workflow/tasks/*.yaml 重新生成 board.md
+```
+
 > **美术出图已改用 ChatGPT Plus**（2026-11），提示词见 `docs/美术提示词.md`。
 > `comfyui_generate.py` / `process_assets.py` 是本地 ComfyUI 时期的遗留脚本，保留备查、不再作为主流程。
 > 当前立绘后处理用 `process_sprite.py`（见下）。
