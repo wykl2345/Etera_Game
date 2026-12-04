@@ -4,9 +4,13 @@ import { storeToRefs } from 'pinia'
 import { useGameStore } from '../stores/game'
 import StatusBar from './StatusBar.vue'
 import BackgroundLayer from './BackgroundLayer.vue'
+import CompanionBar from './CompanionBar.vue'
 
 const store = useGameStore()
-const { hubCharacters, hubCharButtons, hubSelectedChar, hubScene, toast } = storeToRefs(store)
+const {
+  hubCharacters, hubCharButtons, hubSelectedChar, hubScene, toast,
+  hubDates, sleepTogether, selectedHubChar, companion,
+} = storeToRefs(store)
 
 /** 是否展开"移动"面板 */
 const moveOpen = ref(false)
@@ -63,6 +67,9 @@ function costLabel(b: { stamina_cost: number; daily_limit: number; used_today: n
         <p v-if="!hubCharacters.length" class="empty">（这里没有可以互动的人）</p>
       </section>
 
+      <!-- 同行者：角色列表下方的头像横条（点击头像 → 气泡招呼，ADR-0013） -->
+      <CompanionBar v-if="companion" />
+
       <!-- 选中角色的行动 -->
       <section v-if="hubSelectedChar" class="actions">
         <div class="actions-title">{{ selectedName }} 的行动</div>
@@ -79,15 +86,42 @@ function costLabel(b: { stamina_cost: number; daily_limit: number; used_today: n
             <span v-if="costLabel(b)" class="cost">{{ costLabel(b) }}</span>
             <span v-if="!b.available" class="lock">锁</span>
           </button>
-          <!-- 引擎通用行动：送礼（不属于剧本按钮） -->
+          <!-- 引擎通用行动：送礼 / 邀请同行（不属于剧本按钮） -->
           <button class="action-btn" @click="store.openGift(hubSelectedChar!)">送礼</button>
-          <p v-if="!hubCharButtons.length" class="empty">（该角色暂无可用行动）</p>
+          <button
+            v-if="selectedHubChar && !selectedHubChar.companion"
+            class="action-btn"
+            :disabled="selectedHubChar.invite_reason !== null"
+            :title="selectedHubChar.invite_reason
+              ?? '请她跟你一起走：可以带她去别处、也能约她出去'"
+            @click="store.inviteCompanion(selectedHubChar.char_id)"
+          >
+            邀请同行
+            <span v-if="selectedHubChar.invite_reason" class="lock">锁</span>
+          </button>
+          <p v-if="!hubCharButtons.length" class="empty">
+            （该角色暂无可用行动；约会入口在下方主角栏）
+          </p>
         </div>
       </section>
 
       <!-- 主角特殊功能栏 -->
       <section class="hero-bar">
         <span class="bar-label">主角</span>
+        <!-- 约会：特殊地点才出现，可用时高亮（ADR-0013） -->
+        <button
+          v-for="d in hubDates"
+          :key="d.event"
+          class="hero-btn date-btn"
+          :class="{ ready: d.available, withHer: d.with_companion }"
+          :disabled="!d.available"
+          :title="d.available
+            ? `约会：${d.label}${d.stamina_cost ? `（体力 -${d.stamina_cost}）` : ''}`
+            : (d.reason ?? '这会儿约不到')"
+          @click="store.chooseDate(d)"
+        >
+          <span class="date-tag">约会</span>{{ d.label }}
+        </button>
         <button class="hero-btn" @click="moveOpen = !moveOpen">
           移动{{ moveOpen ? ' ▲' : ' ▼' }}
         </button>
@@ -97,6 +131,13 @@ function costLabel(b: { stamina_cost: number; daily_limit: number; used_today: n
           :title="hubScene?.can_sleep ? '睡一觉：恢复体力并进入下一天' : '这里睡不着（需要在有床的地方）'"
           @click="store.doSleep()"
         >睡觉</button>
+        <!-- 与同行者同寝（恋爱档 + 能睡觉）：第二天早晨一定由她叫醒 -->
+        <button
+          v-if="sleepTogether?.ok"
+          class="hero-btn together-btn"
+          :title="`与${sleepTogether.name ?? '她'}同寝：明天早晨她会叫醒你`"
+          @click="store.doSleepTogether()"
+        >与她同寝</button>
         <button
           class="hero-btn"
           :disabled="hubScene?.id === 'home'"
@@ -312,6 +353,7 @@ function costLabel(b: { stamina_cost: number; daily_limit: number; used_today: n
 .hero-bar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;   /* 约会按钮多时换行，别把「回家」挤出去 */
   gap: 10px;
   padding: 12px 16px;
   background: #101419;
@@ -345,6 +387,66 @@ function costLabel(b: { stamina_cost: number; daily_limit: number; used_today: n
 .hero-btn:disabled {
   opacity: 0.35;
   cursor: not-allowed;
+}
+
+/* 约会按钮：可用时高亮（accent 描边 + 呼吸感），不可用的保持灰但仍有「约会」标签 */
+.hero-btn.date-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-color: var(--accent-dim);
+  color: var(--fg);
+}
+.hero-btn.date-btn .date-tag {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--accent-dim);
+  color: #12161b;
+}
+.hero-btn.date-btn.ready {
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent) inset,
+    0 0 14px color-mix(in srgb, var(--accent) 18%, transparent);
+  animation: datePulse 2.6s ease-in-out infinite;
+}
+.hero-btn.date-btn.ready.withHer {
+  box-shadow: 0 0 0 1px var(--accent) inset,
+    0 0 18px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.hero-btn.date-btn.ready .date-tag {
+  background: var(--accent);
+}
+.hero-btn.date-btn:disabled {
+  border-color: var(--border);
+  color: var(--fg-dim);
+}
+.hero-btn.date-btn:disabled .date-tag {
+  background: #2a2f38;
+  color: var(--fg-dim);
+}
+
+/* 同寝：比普通按钮更有分量，但不抢约会的高亮 */
+.hero-btn.together-btn {
+  border-color: #b06a8f;
+  color: #e89ac8;
+}
+.hero-btn.together-btn:hover:not(:disabled) {
+  border-color: #e89ac8;
+  color: #f3b8d8;
+}
+
+@keyframes datePulse {
+  0%, 100% {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent) inset,
+      0 0 12px color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent) inset,
+      0 0 18px color-mix(in srgb, var(--accent) 26%, transparent);
+  }
 }
 
 .system {

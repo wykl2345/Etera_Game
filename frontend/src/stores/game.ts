@@ -154,6 +154,10 @@ export interface HubCharacter {
   name: string
   relation: number
   location: string
+  /** 是否就是当前同行者 */
+  companion: boolean
+  /** null = 可以邀请同行；字符串 = 不能邀请的原因（按钮置灰提示） */
+  invite_reason: string | null
 }
 
 /** Hub 行动按钮（由剧本注册：char/label/event/order + 可用性） */
@@ -170,6 +174,43 @@ export interface HubButton {
   daily_limit: number
   /** 今天已用次数（无上限时为 null） */
   used_today: number | null
+  /** 非空 = 这是约会：值是从哪个地点发起（ADR-0013） */
+  date_scene?: string
+  /** 约会按钮：她是否就在你身边（前端加「同行」标记） */
+  with_companion?: boolean
+}
+
+/** 本地点可发起的约会（主角行动栏的「约会」高亮按钮） */
+export interface HubDate extends HubButton {
+  /** 发起地点（= HubButton.date_scene） */
+  date_scene: string
+  scene: string
+}
+
+/** 同行者（Hub「同行者」横条） */
+export interface CompanionInfo {
+  char_id: string
+  name: string
+  relation: number
+  location: string
+  /** 有台词才能点出气泡 */
+  has_greetings: boolean
+}
+
+/** 「与她同寝」可用性（后端按同行者 / 地点 / 恋爱档判定） */
+export interface SleepTogetherState {
+  ok: boolean
+  char: string | null
+  name?: string
+  reason: string | null
+}
+
+/** 同行者打招呼气泡（一条消息一个 seq，前端据此触发重新定位） */
+export interface CompanionBubble {
+  charId: string
+  name: string
+  text: string
+  seq: number
 }
 
 /** 可达地点（移动目标） */
@@ -325,6 +366,14 @@ interface GameState {
   cgImage: string | null
   /** 背包分类筛选 */
   invCategory: 'all' | 'item' | 'equip' | 'skill' | 'key'
+  /** 同行者（null = 独自行动） */
+  companion: CompanionInfo | null
+  /** 本地点可发起的约会（主角行动栏高亮显示） */
+  hubDates: HubDate[]
+  /** 「与她同寝」可用性 */
+  sleepTogether: SleepTogetherState | null
+  /** 同行者打招呼气泡（点击头像后后端随机给一句） */
+  companionBubble: CompanionBubble | null
 }
 
 const DEFAULT_WS = `ws://127.0.0.1:${WS_PORT}`
@@ -371,6 +420,10 @@ export const useGameStore = defineStore('game', {
     shopTab: 'buy',
     cgImage: null,
     invCategory: 'all',
+    companion: null,
+    hubDates: [],
+    sleepTogether: null,
+    companionBubble: null,
   }),
 
   getters: {
@@ -381,12 +434,22 @@ export const useGameStore = defineStore('game', {
      * 中途存档会存出"数据在前、画面在半截"的不一致档。所以要求
      * 无选项/输入/小游戏等待，且文本已播完（textIdle）才能存读档。
      */
-    /** Hub 中当前选中角色的行动按钮（按 order 排序） */
+    /**
+     * Hub 中当前选中角色的行动按钮（按 order 排序）。
+     * 约会按钮（date_scene 非空）不在这里显示 —— 它们统一走主角行动栏的
+     * 「约会」高亮按钮（hubDates），避免同一件事出现两个入口。
+     */
     hubCharButtons(state): HubButton[] {
       if (!state.hubSelectedChar) return []
       return state.hubButtons
-        .filter((b) => b.char === state.hubSelectedChar)
+        .filter((b) => b.char === state.hubSelectedChar && !b.date_scene)
         .sort((a, b) => a.order - b.order)
+    },
+
+    /** 当前选中角色的完整信息（邀请同行的可用性） */
+    selectedHubChar(state): HubCharacter | null {
+      if (!state.hubSelectedChar) return null
+      return state.hubCharacters.find((c) => c.char_id === state.hubSelectedChar) ?? null
     },
 
     /** 按当前排序方式排好的角色列表 */
@@ -696,6 +759,38 @@ export const useGameStore = defineStore('game', {
           this.enterHub('ws', 'event-rejected')
         }
       })
+      // 同行者结果（邀请 / 结束同行 / 打招呼失败）
+      wsClient.on('companion.result', (m) => {
+        const p = (m.payload ?? {}) as {
+          ok?: boolean
+          action?: 'invite' | 'leave' | 'greet'
+          name?: string
+          reason?: string | null
+          companion?: CompanionInfo | null
+        }
+        if (p.ok) {
+          if (p.action === 'invite') this.showToast(`${p.name ?? '她'}跟你一起走了`)
+          else if (p.action === 'leave') this.showToast('她回去了')
+          this.companion = p.companion ?? null
+          // 按钮可用性可能变了（同行者影响 Hub 数据），重新拉一次
+          wsClient.send({ type: 'game.hub' })
+        } else {
+          this.showToast(p.reason ?? '操作失败')
+        }
+      })
+
+      // 同行者打招呼：气泡里说一句（同名消息带新 seq，前端据此重新定位气泡）
+      wsClient.on('companion.say', (m) => {
+        const p = (m.payload ?? {}) as { char?: string; name?: string; text?: string }
+        if (!p.text) return
+        this.companionBubble = {
+          charId: p.char ?? '',
+          name: p.name ?? '',
+          text: p.text,
+          seq: (this.companionBubble?.seq ?? 0) + 1,
+        }
+      })
+
       // 角色一览/详情数据
       wsClient.on('characters.list', (m) => {
         const p = (m.payload ?? {}) as { characters?: CharacterInfo[] }
@@ -708,10 +803,16 @@ export const useGameStore = defineStore('game', {
           scene?: HubScene
           characters?: HubCharacter[]
           buttons?: HubButton[]
+          dates?: HubDate[]
+          companion?: CompanionInfo | null
+          sleep_together?: SleepTogetherState | null
         }
         this.hubScene = p.scene ?? null
         this.hubCharacters = p.characters ?? []
         this.hubButtons = p.buttons ?? []
+        this.hubDates = p.dates ?? []
+        this.companion = p.companion ?? null
+        this.sleepTogether = p.sleep_together ?? null
         // Hub 也显示地点背景：进入/移动后立即同步（移动时后端还会先推 ui.background_set）
         if (this.uiMode === 'hub' && p.scene?.background) {
           this.background = p.scene.background
@@ -1110,6 +1211,10 @@ export const useGameStore = defineStore('game', {
       this.panel = null
       this.detailChar = null
       this.eventFinished = false
+      this.companionBubble = null
+      this.companion = null
+      this.hubDates = []
+      this.sleepTogether = null
       this.pendingEvent = { name: 'on_game_start', epoch: this.uiEpoch }
       wsClient.send({ type: 'game.start' })
     },
@@ -1131,6 +1236,10 @@ export const useGameStore = defineStore('game', {
       this.hubSelectedChar = null
       this.autoAdvance = false
       this.eventFinished = false
+      this.companionBubble = null
+      this.companion = null
+      this.hubDates = []
+      this.sleepTogether = null
       wsClient.send({ type: 'game.abort' })
     },
 
@@ -1278,6 +1387,7 @@ export const useGameStore = defineStore('game', {
       this.shopInfo = null
       this.shopGoods = []
       this.autoAdvance = false
+      this.companionBubble = null
       // 关键：中止可能仍挂起的脚本。
       // 玩家从对话中途点「返回」时，后端脚本还等在 ask_choice 上，
       // 不中止的话后续所有操作都会被 "对话进行中" 挡住。
@@ -1309,6 +1419,58 @@ export const useGameStore = defineStore('game', {
       this.characters.clear()
       this.pendingEvent = { name: btn.event, epoch: this.uiEpoch }
       wsClient.send({ type: 'game.emit_event', payload: { event: btn.event } })
+    },
+
+    /** ── 同行者（ADR-0013）────────────────────────────── */
+
+    /** 邀请同场景的角色同行（好感门槛由后端判定，失败给原因） */
+    inviteCompanion(charId: string): void {
+      wsClient.send({ type: 'game.companion_invite', payload: { char: charId } })
+    },
+
+    /** 结束同行：她回自己的常驻地点 */
+    leaveCompanion(): void {
+      wsClient.send({ type: 'game.companion_leave' })
+    },
+
+    /** 点同行者头像：随机招呼一句（气泡显示，不进入叙事界面） */
+    greetCompanion(charId: string): void {
+      wsClient.send({ type: 'game.greet', payload: { char: charId } })
+    },
+
+    /** 关闭气泡（点击其他位置 / 自动消失 / 打开面板） */
+    clearCompanionBubble(): void {
+      this.companionBubble = null
+    },
+
+    /**
+     * 主角行动栏的约会按钮：与剧本按钮同一条通路（后端扣体力/次数/时段），
+     * 只是入口位置不同。
+     */
+    chooseDate(date: HubDate): void {
+      if (!date.available) {
+        this.showToast(date.reason ?? '这会儿约不到她')
+        return
+      }
+      this.chooseHubButton(date)
+    },
+
+    /** 「与她同寝」：睡觉 + 给第二天早晨开强制叫醒（恋爱档门槛由后端判） */
+    doSleepTogether(): void {
+      if (!this.sleepTogether?.ok) {
+        this.showToast(this.sleepTogether?.reason ?? '现在不行')
+        return
+      }
+      this.eventFinished = false
+      this.resetMode('game', 'user', 'sleep-together')
+      this.textFlow = []
+      this.resetPresentation()
+      this.choice = null
+      this.input = null
+      this.characters.clear()
+      this.companionBubble = null
+      this.pendingEvent = { name: 'day_advance', epoch: this.uiEpoch }
+      wsClient.send({ type: 'game.sleep', payload: { together: true } })
     },
 
     /** 工具条「下一天」：推进一天，触发 on_day_end → on_day_begin 日常事件 */

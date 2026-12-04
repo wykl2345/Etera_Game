@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { useGameStore, type HubButton } from './game'
+import { useGameStore, type HubButton, type HubDate, type HubCharacter } from './game'
 import { wsClient } from '../ws/client'
 import type { WsMessage } from '../ws/client'
 
@@ -447,5 +449,181 @@ describe('过期的 WebSocket 消息', () => {
 
     expect(s.uiMode).toBe('hub')
     expect(s.panel).toBeNull()
+  })
+})
+
+// ── 同行者（ADR-0013）───────────────────────────────────────────────────────
+describe('同行者与约会入口', () => {
+  function hubCharacter(overrides: Partial<HubCharacter> = {}): HubCharacter {
+    return {
+      char_id: 'reimu',
+      name: '博丽灵梦',
+      relation: 400,
+      location: 'hakurei_shrine',
+      companion: false,
+      invite_reason: null,
+      ...overrides,
+    }
+  }
+
+  function hubDate(overrides: Partial<HubDate> = {}): HubDate {
+    return {
+      ...hubButton({ event: 'story:reimu_date_market', label: '带她赶庙会', date_scene: 'hakurei_shrine' }),
+      date_scene: 'hakurei_shrine',
+      scene: 'hakurei_shrine',
+      ...overrides,
+    }
+  }
+
+  it('hub.buttons 带同行者/约会/同寝数据时全部落到 store', () => {
+    const s = useGameStore()
+    s.bindHandlers()
+
+    dispatch({
+      type: 'hub.buttons',
+      payload: {
+        scene: {
+          id: 'hakurei_shrine', name: '博丽神社', region_name: '博丽神社',
+          desc: '', can_sleep: true, background: 'shrine', shop: null, adjacent: [],
+        },
+        characters: [hubCharacter({ companion: true })],
+        buttons: [],
+        dates: [hubDate()],
+        companion: {
+          char_id: 'reimu', name: '博丽灵梦', relation: 400,
+          location: 'hakurei_shrine', has_greetings: true,
+        },
+        sleep_together: { ok: true, char: 'reimu', name: '博丽灵梦', reason: null },
+      },
+    })
+
+    expect(s.companion?.char_id).toBe('reimu')
+    expect(s.hubDates).toHaveLength(1)
+    expect(s.hubDates[0].label).toBe('带她赶庙会')
+    expect(s.sleepTogether?.ok).toBe(true)
+  })
+
+  it('约会按钮不进角色行动列表（统一走主角栏）', () => {
+    const s = useGameStore()
+    s.hubSelectedChar = 'reimu'
+    s.hubButtons = [
+      hubButton({ event: 'dialogue:reimu', label: '聊聊', order: 10 }),
+      hubButton({ event: 'story:reimu_date_market', label: '带她赶庙会', date_scene: 'hakurei_shrine' }),
+    ]
+
+    const events = s.hubCharButtons.map((b) => b.event)
+    expect(events).toEqual(['dialogue:reimu'])
+  })
+
+  it('点约会 → 与剧本按钮同一条通路（emit_event + 切叙事界面）', () => {
+    const s = useGameStore()
+    s.uiMode = 'hub'
+    s.chooseDate(hubDate())
+
+    expect(s.uiMode).toBe('game')
+    expect(s.pendingEvent?.name).toBe('story:reimu_date_market')
+    expect(wsClient.send).toHaveBeenCalledWith({
+      type: 'game.emit_event',
+      payload: { event: 'story:reimu_date_market' },
+    })
+  })
+
+  it('约会不可用时只弹提示，不切界面', () => {
+    const s = useGameStore()
+    s.uiMode = 'hub'
+    s.chooseDate(hubDate({ available: false, reason: '体力不足（需要 5）' }))
+
+    expect(s.uiMode).toBe('hub')
+    expect(s.toast).toContain('体力不足')
+    expect(wsClient.send).not.toHaveBeenCalled()
+  })
+
+  it('打招呼回复 → 气泡内容与序号递增（每次点击都重新定位）', () => {
+    const s = useGameStore()
+    s.bindHandlers()
+
+    dispatch({ type: 'companion.say', payload: { char: 'reimu', name: '博丽灵梦', text: '……有事？' } })
+    const first = s.companionBubble
+    expect(first?.text).toBe('……有事？')
+
+    dispatch({ type: 'companion.say', payload: { char: 'reimu', name: '博丽灵梦', text: '走快点。' } })
+    expect(s.companionBubble?.text).toBe('走快点。')
+    expect(s.companionBubble!.seq).toBe(first!.seq + 1)
+  })
+
+  it('邀请成功 → 记录同行者并重新拉 Hub 数据', () => {
+    const s = useGameStore()
+    s.bindHandlers()
+
+    dispatch({
+      type: 'companion.result',
+      payload: {
+        ok: true, action: 'invite', char: 'reimu', name: '博丽灵梦',
+        companion: {
+          char_id: 'reimu', name: '博丽灵梦', relation: 400,
+          location: 'hakurei_shrine', has_greetings: true,
+        },
+      },
+    })
+
+    expect(s.companion?.char_id).toBe('reimu')
+    expect(wsClient.send).toHaveBeenCalledWith({ type: 'game.hub' })
+    expect(s.toast).toContain('一起走')
+  })
+
+  it('邀请失败 → 只弹原因，不改同行者状态', () => {
+    const s = useGameStore()
+    s.bindHandlers()
+
+    dispatch({
+      type: 'companion.result',
+      payload: { ok: false, action: 'invite', char: 'reimu', reason: '好感不足（120/350）' },
+    })
+
+    expect(s.companion).toBeNull()
+    expect(s.toast).toContain('好感不足')
+  })
+
+  it('同寝 → 发 game.sleep{together:true}，等 day_advance 收尾', () => {
+    const s = useGameStore()
+    s.uiMode = 'hub'
+    s.sleepTogether = { ok: true, char: 'reimu', name: '博丽灵梦', reason: null }
+
+    s.doSleepTogether()
+
+    expect(wsClient.send).toHaveBeenCalledWith({
+      type: 'game.sleep',
+      payload: { together: true },
+    })
+    expect(s.uiMode).toBe('game')
+    expect(s.pendingEvent?.name).toBe('day_advance')
+  })
+
+  it('同寝不可用时只弹原因，不进叙事界面', () => {
+    const s = useGameStore()
+    s.uiMode = 'hub'
+    s.sleepTogether = { ok: false, char: 'reimu', reason: '好感不足（900/1050）' }
+
+    s.doSleepTogether()
+
+    expect(s.uiMode).toBe('hub')
+    expect(s.toast).toContain('好感不足')
+  })
+})
+
+// ── 组件源码守卫：模板里不许用非空断言 ─────────────────────────────────────
+describe('CompanionBar 源码守卫', () => {
+  it('模板不用 companion! 非空断言（卸载时 ref 回调求值会抛错、DOM 残留）', () => {
+    // 背景：`<button :ref="(el) => setTileEl(companion!.char_id, el)">` 在元素
+    // **卸载**时也会被调用，那时 companion 已是 null → TypeError 打断 Vue 的
+    // patch，整块「同行者」DOM 留在页面上（结束同行后那一栏不消失的真因）。
+    const file = fileURLToPath(new URL('../components/CompanionBar.vue', import.meta.url))
+    const src = readFileSync(file, 'utf8')
+    const tpl = src.slice(src.indexOf('<template>'), src.indexOf('</template>'))
+
+    expect(tpl).not.toMatch(/companion!/)
+    expect(tpl).toContain("companion?.char_id")
+    // ref 回调必须只用元素自身信息登记
+    expect(tpl).toContain(':ref="setTileEl"')
   })
 })
