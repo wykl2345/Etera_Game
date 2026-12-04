@@ -14,6 +14,7 @@ return {
         require_flag = "reimu.story_03_done",
         hide_flag = "reimu.date_rain_done",
         stamina_cost = 5,
+        date_scene = "hakurei_shrine",   -- 约会：从哪个地点发起（ADR-0013）
     },
 
     execute = function()
@@ -23,11 +24,10 @@ return {
         ui.set_background("shrine", "fade")
         ui.show_character("reimu", "normal", "center")
 
-        ui.text("午后的乌云突然压低，豆大的雨点瞬间砸透了参道石阶。", "white")
-        ui.text("你跑上神社廊下时头发已经湿透，顺口问能不能进屋躲雨。", "white")
-        ui.text("灵梦：地上全是水渍，谁让你这个点往山上跑的。", "pink")
-        ui.text("一块干粗布从廊柱后丢了过来，正好盖在你头顶。", "white")
-        ui.text("灵梦：擦干净再踩上木板，我可不想明天再擦一遍地。", "pink")
+        ui.text("午后的乌云突然压低，雨点砸在参道上，你们正走到半山腰。", "white")
+        ui.text("两个人跑进神社廊下时，从头到脚都湿透了。", "white")
+        ui.text("灵梦拧着袖口的水，随手把廊柱旁的干布丢到你头上。", "white")
+        ui.text("灵梦：谁让你跟来的。擦干净再踩上木板。", "pink")
         ui.text("屋檐挂下一道连成线的雨水，敲在石阶上溅起细碎水花。", "white")
         ui.text("屋瓦上的雨声连绵不断，廊下那只粗陶茶碗早就凉透了。", "white")
         ui.text("灵梦抱膝坐在干爽的木板上，下巴垫在手臂上看外头。", "white")

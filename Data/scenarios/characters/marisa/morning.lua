@@ -1,5 +1,7 @@
 -- 角色剧本：雾雨魔理沙 · 早晨叫醒（日常事件，非玩家主动触发）
 -- 触发：on_day_begin，第 2 天起，本角色当天 50% 概率
+-- 门槛：偶尔来叫醒需要好感到**友人档（350）**（ADR-0013）
+-- 同寝次日：恋爱档同寝后第二天一定由她叫醒（daily.wake_target / wake_day）
 -- 与灵梦的 morning.lua 共用 daily.morning_done：当天谁先触发就谁叫，其余跳过。
 
 return {
@@ -15,8 +17,25 @@ return {
         if data.get_flag("daily", "morning_done", 0) == day then
             return  -- 今天已经有人叫过了
         end
-        if util.random() > 0.5 then
-            return  -- 今天魔理沙没来
+
+        -- 同寝次日：只由同寝对象叫醒，别让别的角色抢先（ADR-0013）
+        local target = data.get_flag("daily", "wake_target", "")
+        if target ~= "" and data.get_flag("daily", "wake_day", 0) == day
+            and target ~= "marisa" then
+            return
+        end
+        -- 同寝次日：她就在旁边，不走概率（ADR-0013）
+        local together = data.get_flag("daily", "wake_day", 0) == day
+            and data.get_flag("daily", "wake_target", "") == "marisa"
+
+        if not together then
+            -- 有点交情才会来敲门：好感不到友人档（350，ADR-0013）不打扰
+            if data.get_relation("marisa") < 350 then
+                return
+            end
+            if util.random() > 0.5 then
+                return  -- 今天魔理沙没来
+            end
         end
 
         data.set_flag("daily", "morning_done", day)

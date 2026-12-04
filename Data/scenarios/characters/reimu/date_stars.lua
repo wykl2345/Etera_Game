@@ -15,6 +15,7 @@ return {
         require_flag = "reimu.story_03_done",
         hide_flag = "reimu.date_stars_done",
         stamina_cost = 5,
+        date_scene = "hakurei_shrine",   -- 约会：从哪个地点发起（ADR-0013）
     },
 
     execute = function()
@@ -24,10 +25,9 @@ return {
         ui.set_background("shrine", "fade")
         ui.show_character("reimu", "normal", "center")
 
-        ui.text("入夜后的神社格外静，灵梦从廊柱上摘下点好的竹柄灯笼。", "white")
-        ui.text("你看见她要往后山去，主动接话想陪她走这一趟夜路。", "white")
-        ui.text("灵梦：我自己巡山习惯了，灯笼也不重，用不着谁跟着。", "pink")
-        ui.text("灵梦：……黑灯瞎火的，算了，手闲着也是闲着，你来提着。", "pink")
+        ui.text("入夜后的神社格外静，灵梦把点好的竹柄灯笼从廊柱上摘下来。", "white")
+        ui.text("灵梦：后山巡一遍。灯笼拿着，看路。", "pink")
+        ui.text("她把灯笼塞进你手里，自己先一步走下石阶。", "white")
 
         ui.text("她把竹柄灯笼递到你手里，自己走在旁边带路。", "white")
         ui.text("后山的土路窄而曲折，草丛里三三两两飞着淡绿的萤火虫。", "white")

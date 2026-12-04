@@ -1,7 +1,7 @@
--- 约会 4/5：她下山来你家（恋爱阶段）
--- Hub 入口：在博丽神社选中灵梦 → 「请她到家坐坐」
--- 条件：好感 ≥ 1050 且已完成 3/4；一次性（hide_flag）
--- 场景：神社（傍晚）→ 人间之里 自宅；结束后玩家停在自宅（可直接睡觉）
+-- 约会 4/5：她跟你到家门口（恋爱阶段）
+-- 入口：带灵梦同行 → 回到「自宅」→ 主角行动栏高亮「约会 · 请她到家坐坐」
+-- 条件：好感 ≥ 1050 且已完成 3/4；一次性（hide_flag）；**必须同行**
+-- 场景：人间之里 自宅（傍晚；事件结束后可直接睡觉）
 
 return {
     on_event = "story:reimu_date_home",
@@ -14,27 +14,25 @@ return {
         require_flag = "reimu.story_03_done",
         hide_flag = "reimu.date_home_done",
         stamina_cost = 5,
+        date_scene = "home",   -- 约会：在哪个地点发起（目的地，ADR-0013）
     },
 
     execute = function()
         data.log_start("reimu", "她下山来你家")
 
-        ui.set_background("shrine", "fade")
+        ui.set_background("home", "fade")
         ui.show_character("reimu", "normal", "center")
 
-        ui.text("傍晚你刚走到鸟居前，灵梦拿着你昨天落下的布包追出来。", "white")
-        ui.text("你请她干脆下山去家里喝口茶，她把布包往怀里抱紧了些。", "white")
-        ui.text("灵梦：下山麻烦死了，这种东西明天你上山再拿也一样。", "pink")
-        ui.text("灵梦：……算了，刚好去人里买酱油，顺道给你送下去。", "pink")
+        ui.text("傍晚你们一路下山，灵梦怀里抱着你落在神社的布包。", "white")
+        ui.text("她说顺道去人里买酱油，木屐上沾了一路的泥。", "white")
+        ui.text("灵梦：东西送到了。可别说我私吞。", "pink")
 
         world.set_time("evening")
+        -- 同地点时无副作用；从别处被触发（自检/直接 emit）时也保证停在约会场景
         world.set_location("home")
-        ui.set_background("home", "fade")
 
-        ui.text("两人沿着长长的石阶往下走，她始终把布包拎在自己手里。", "white")
         ui.text("你推开自家木门，院子里的晾衣绳空着。", "white")
-        ui.text("灵梦抱着布包站在门槛外，屋里亮着一盏刚点上的油灯。", "white")
-        ui.text("灵梦：喏，送这个。东西还你了，可别说我私吞。", "pink")
+        ui.text("灵梦抱着布包没往后退，屋里亮着一盏刚点上的油灯。", "white")
         ui.text("她的视线却越过你的肩膀，扫过屋里的矮桌和茶壶。", "white")
         ui.text("巷口飘来别家晚饭的米香，她的木屐尖在门石上蹭着。", "white")
         ui.text("（……她大概也没想好要不要进来。）", "white")

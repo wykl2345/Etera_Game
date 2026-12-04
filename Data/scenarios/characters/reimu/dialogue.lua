@@ -939,6 +939,20 @@ end
 
 return {
     on_event = "dialogue:reimu",
+    -- 同行者打招呼（T-12）：点 Hub「同行者」栏头像时随机说一句。
+    -- 剧本提供优先于 Data/config/companion.yaml 的占位条目（ADR-0013）。
+    -- 单句 ≤30 字（气泡最多两行）；不写语气描写、不带玩家台词。
+    companion = {
+        char = "reimu",
+        greetings = {
+            "走吧。别磨蹭。",
+            "路我熟，跟着就行。",
+            "太阳大，走快点。",
+            "前面有妖怪就躲我后面。",
+            "……累了就说。我等着。",
+            "别乱摘路边的蘑菇。",
+        },
+    },
     hub = {
         char = "reimu",
         label = "聊聊",

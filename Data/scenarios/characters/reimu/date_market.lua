@@ -1,7 +1,7 @@
 -- 约会 1/5：人间之里的庙会（亲密阶段）
--- Hub 入口：在博丽神社选中灵梦 → 「带她赶庙会」
--- 条件：好感 ≥ 700 且已完成 2/4；一次性（hide_flag）
--- 场景：神社（午后）→ 人间之里 庙会；结束后玩家停在市集
+-- 入口：带灵梦同行 → 走到「市集」→ 主角行动栏高亮「约会 · 带她赶庙会」
+-- 条件：好感 ≥ 700 且已完成 2/4；一次性（hide_flag）；**必须同行**
+-- 场景：人间之里 市集（午后，庙会当天）
 
 return {
     on_event = "story:reimu_date_market",
@@ -14,22 +14,23 @@ return {
         require_flag = "reimu.story_02_done",
         hide_flag = "reimu.date_market_done",
         stamina_cost = 5,
+        date_scene = "market",   -- 约会：在哪个地点发起（目的地，ADR-0013）
     },
 
     execute = function()
         data.log_start("reimu", "人间之里的庙会")
 
-        ui.set_background("shrine", "fade")
+        ui.set_background("market", "fade")
         ui.show_character("reimu", "normal", "center")
 
-        ui.text("午后的赛钱箱底只躺着三枚铜钱，灵梦把木盖啪地扣上。", "white")
-        ui.text("你提起人里今天办庙会，顺手把靠墙的竹扫帚扶正。", "white")
-        ui.text("灵梦：人挤人的地方去凑什么热闹，嫌不够吵吗。", "pink")
-        ui.text("灵梦：……不过庙会的团子摊就摆在街口。真拿你没办法，走吧。", "pink")
+        ui.text("庙会当天的人间之里，街口的彩布棚子已经撑起来了。", "white")
+        ui.text("灵梦跟在你侧后方，走到人堆边上就放慢了脚步。", "white")
+        ui.text("灵梦：人挤人的地方，有什么好凑的。", "pink")
+        ui.text("灵梦：……团子摊就摆在街口。既然都到了，走过去看看。", "pink")
 
         world.set_time("afternoon")
+        -- 同地点时无副作用；从别处被触发（自检/直接 emit）时也保证停在约会场景
         world.set_location("market")
-        ui.set_background("market", "fade")
 
         ui.text("庙会从街口一路摆进巷子，彩布棚子底下冒着热气。", "white")
         ui.text("叫卖声从巷口滚到巷尾，热腾腾的糖水味扑面而来。", "white")

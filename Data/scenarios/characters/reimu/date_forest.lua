@@ -1,7 +1,7 @@
 -- 约会 2/5：魔法森林的蘑菇（亲密阶段）
--- Hub 入口：在博丽神社选中灵梦 → 「陪她去采菌子」
--- 条件：好感 ≥ 700 且已完成 2/4；一次性（hide_flag）
--- 场景：神社（午后）→ 魔法森林边缘；结束后玩家停在魔法森林
+-- 入口：带灵梦同行 → 走到「魔法森林」→ 主角行动栏高亮「约会 · 陪她去采菌子」
+-- 条件：好感 ≥ 700 且已完成 2/4；一次性（hide_flag）；**必须同行**
+-- 场景：魔法森林边缘（午后）
 
 return {
     on_event = "story:reimu_date_forest",
@@ -14,24 +14,23 @@ return {
         require_flag = "reimu.story_02_done",
         hide_flag = "reimu.date_forest_done",
         stamina_cost = 5,
+        date_scene = "magic_forest",   -- 约会：在哪个地点发起（目的地，ADR-0013）
     },
 
     execute = function()
         data.log_start("reimu", "魔法森林的蘑菇")
 
-        ui.set_background("shrine", "fade")
+        ui.set_background("forest", "fade")
         ui.show_character("reimu", "normal", "center")
 
-        ui.text("午后的缘侧晒得发烫，灵梦正往旧布袋里塞小竹刀。", "white")
-        ui.text("你凑过去看了看布袋大小，提议陪她一起去森林采菌子。", "white")
-        ui.text("灵梦：茶点快断顿了。森林雾大本不想带人……算了，布袋重。", "pink")
-        ui.text("灵梦：跟丢了可别指望我回头找你。", "pink")
+        ui.text("魔法森林边缘浮着一层白雾，脚下的落叶湿软微凉。", "white")
+        ui.text("灵梦把旧布袋往你怀里一塞，捏着小竹刀在前头探路。", "white")
+        ui.text("灵梦：茶点快断顿了。雾大，跟丢了可别指望我回头找你。", "pink")
 
         world.set_time("afternoon")
+        -- 同地点时无副作用；从别处被触发（自检/直接 emit）时也保证停在约会场景
         world.set_location("magic_forest")
-        ui.set_background("forest", "fade")
 
-        ui.text("魔法森林边缘浮着一层白雾，脚下的落叶湿软微凉。", "white")
         ui.text("枯树根的背阴处长着一簇蓝白色蘑菇，在雾里泛出微光。", "white")
         ui.text("灵梦：别踩到菌伞，沿着树根跟紧我走，别乱跑。", "pink")
         ui.text("雾气深处响起一阵碎笑，一只小妖精探出半个脑袋偷看。", "white")
