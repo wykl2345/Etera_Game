@@ -247,3 +247,19 @@ class SceneRegistry:
 
     def all_ids(self) -> List[str]:
         return list(self._scenes.keys())
+
+
+def push_scene_music(output: Any, registry: "SceneRegistry", scene_id: str, volume: float = 0.7) -> None:
+    """按地点推 BGM（系统移动与剧本 world.set_location 共用一处逻辑）。
+
+    场景表 `music` 缺省回落到顶层 `default_music`；写 "" 表示该地点静音。
+    前端按曲名去重，重复推送不会重播。
+    """
+    if output is None or registry is None:
+        return
+    music = registry.music_of(scene_id)
+    if music:
+        output.send({"type": "audio.music_play",
+                     "payload": {"name": music, "volume": volume, "loop": True}})
+    else:
+        output.send({"type": "audio.music_stop", "payload": {"fade_out": True}})

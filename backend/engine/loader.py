@@ -48,6 +48,9 @@ class HubButton:
     require_time: str = ""
     # 条件：天数下限（0 = 不限）
     require_day_min: int = 0
+    # 约会入口：脚本开场所在的地点 id（不是目的地）。非空表示"这是一个约会"，
+    # 前端会把它从角色行动列表移到主角行动栏的「约会」高亮按钮上（ADR-0013）。
+    date_scene: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -62,6 +65,7 @@ class HubButton:
             "daily_limit": self.daily_limit,
             "require_time": self.require_time,
             "require_day_min": self.require_day_min,
+            "date_scene": self.date_scene,
         }
 
 
@@ -72,6 +76,8 @@ class ScenarioLoader:
         self.scripts_dir = Path(scripts_dir)
         # 剧本注册的 Hub 按钮（按 order 排序后供前端使用）
         self.hub_buttons: List[HubButton] = []
+        # 剧本提供的同行者打招呼台词：{char_id: [line, ...]}（ADR-0013）
+        self.companion_greetings: Dict[str, List[str]] = {}
 
     def load_all(self) -> List[str]:
         """扫描并注册全部剧本，返回成功注册的相对路径列表。"""
@@ -119,6 +125,7 @@ class ScenarioLoader:
             if hub is not None:
                 self.hub_buttons.append(hub)
                 logger.info("  Hub 按钮: [%s] %s → %s", hub.char, hub.label, hub.event)
+            self._read_companion(result, rel)
             loaded.append(rel)
             logger.info("[✓] 已注册剧本: %s → %s", rel, on_event)
         return loaded
@@ -182,6 +189,7 @@ class ScenarioLoader:
             order = 100
 
         hide_flag = self._hub_get(hub, "hide_flag")
+        date_scene = self._hub_get(hub, "date_scene", "") or ""
 
         def _int_field(key: str) -> int:
             raw = self._hub_get(hub, key, 0)
@@ -216,7 +224,36 @@ class ScenarioLoader:
             daily_limit=daily_limit,
             require_time=str(require_time),
             require_day_min=require_day_min,
+            date_scene=str(date_scene),
         )
+
+    def _read_companion(self, result: Any, rel: str) -> None:
+        """读取剧本可选的 companion 表，收集同行者打招呼台词（ADR-0013）。
+
+            companion = { char = "reimu", greetings = { "……有事？", "走快点。" } }
+
+        台词属剧情文本，由文本线写在剧本里；引擎侧 `Data/config/companion.yaml`
+        只是占位兜底。
+        """
+        try:
+            spec = result["companion"]
+        except (KeyError, TypeError):
+            spec = getattr(result, "companion", None)
+        if not spec:
+            return
+        char_id = self._hub_get(spec, "char")
+        if not char_id:
+            logger.warning("剧本 companion 声明缺少 char: %s", rel)
+            return
+        lines = self._hub_get(spec, "greetings", None)
+        if not lines:
+            return
+        values = getattr(lines, "values", None)
+        texts = list(values()) if callable(values) else list(lines)
+        cleaned = [str(x).strip() for x in texts if str(x).strip()]
+        if cleaned:
+            self.companion_greetings[str(char_id)] = cleaned
+            logger.info("  %s 的同行者台词 %d 条（%s）", char_id, len(cleaned), rel)
 
     def list_scripts(self) -> List[str]:
         if not self.scripts_dir.exists():

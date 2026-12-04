@@ -258,6 +258,54 @@ hub = { char = "reimu", label = "一起修行",
 > 判定语义：**条件不满足 → 隐藏**（好感/flag/跨场景），
 > **暂时不可用 → 变灰**（体力不足/次数用完）。前者是"还没解锁"，后者是"现在做不了"。
 
+### 4.6.2 同行者、打招呼气泡与约会入口（ADR-0013）
+
+**同行者**是「跟着玩家走的角色」，状态存 `world.companion`（随存档保存）。
+移动 / 回家 / 读档 / 剧本 `world.set_location` 之后引擎把她的 `location` 同步到玩家位置；
+普通睡觉会让同行者回自己的 `base_location`，同寝则留下过夜。
+
+| 消息 | 方向 | 说明 |
+|---|---|---|
+| `game.companion_invite{char}` | 前端 → 后端 | 邀请同场景的角色同行（门槛：好感 ≥ 350，友人档） |
+| `game.companion_leave` | 前端 → 后端 | 结束同行，她回常驻地点 |
+| `companion.result` | 后端 → 前端 | `{ok, action: invite/leave/greet, char, name, companion, reason}` |
+| `game.greet{char}` | 前端 → 后端 | 点同行者头像：随机一句招呼 |
+| `companion.say` | 后端 → 前端 | `{char, name, text}` → 前端弹**气泡**（不进入叙事界面、不耗时） |
+| `game.sleep{together:true}` | 前端 → 后端 | 「与她同寝」：需要同行者 + 可睡觉地点 + 好感 ≥ 1050 |
+
+台词来源优先级：剧本 `companion = { char, greetings }` > `Data/config/companion.yaml` 占位库。
+气泡在前端是 `position: fixed` 层（不 Teleport）：优先贴在头像**右侧**（横排右边的空白区），
+窄屏才上下翻，四边钳位、`line-clamp: 2`、`pointer-events: none`、4.2s 自动消失 ——
+目的是绝不让气泡盖住角色卡/行动栏里的正文。模板里一律用 `companion?.x` 安全访问：
+卸载时函数式 `:ref` 回调仍会求值，非空断言会抛错并让 DOM 残留（细节见 ADR-0013 §4）。
+
+**约会入口**：剧本在 `hub` 里声明 `date_scene = "<场景>"`（= 约会发生的场景）。
+`dates` 只包含**同行者就是该角色**、且 `date_scene` 等于当前地点的按钮 —— 只「在场」不算。
+`hub.buttons` 保持原样（向后兼容，含 `date_scene` 字段），另推 `dates`：
+
+```json
+{
+  "dates": [
+    { "event": "story:reimu_date_market", "label": "带她赶庙会", "char": "reimu",
+      "order": 34, "available": true, "reason": null, "stamina_cost": 5,
+      "daily_limit": 0, "used_today": null, "date_scene": "hakurei_shrine",
+      "with_companion": true, "scene": "hakurei_shrine" }
+  ],
+  "companion": { "char_id": "reimu", "name": "博丽灵梦", "relation": 800,
+                 "location": "hakurei_shrine", "has_greetings": true },
+  "sleep_together": { "ok": true, "char": "reimu", "name": "博丽灵梦", "reason": null },
+  "rules": { "companion_min_relation": 350, "sleep_together_min_relation": 1050 }
+}
+```
+
+前端把 `date_scene` 非空的按钮从「角色行动」里摘掉，统一渲染为主角行动栏的
+**约会高亮按钮**（`.date-btn.ready`，同行时再加 `withHer`）；点击走与剧本按钮相同的
+`game.emit_event` 通路，所以体力/次数/时段扣除逻辑不分叉。
+
+**同寝次日**：`game.sleep{together:true}` 会写 `daily.wake_target` / `daily.wake_day`
+（= 明天）。早晨剧本命中这两项就跳过概率与好感门槛，**且只由该角色叫醒**；
+没有票时「偶尔来叫醒」需要好感 ≥ 350（友人档）。
+
 ### 4.7 对话快照（读档还原画面）
 
 光存数据不够：画面（文本流/背景/立绘）全在前端 store，只 `deserialize` 数据会导致
@@ -330,6 +378,7 @@ def resolve_wait(self, request_id: str, choice_index=None) -> bool:
 | `sandbox.py` / `api_bridge.py` | **改造** | 阻塞 API 改 async，白名单指令集不变（现 55） |
 | `script_runner.py` | **重写** | 嵌套 QEventLoop → asyncio 协程 |
 | `settings.py` | **新增** | 读 `Data/config/game_settings.yaml` 的 `game.start_*`（新游戏初始状态）；其余 YAML 字段不读 —— 见 ADR-0012 |
+| `companion.py` | **新增** | 同行者门槛常量 + 打招呼台词库（剧本优先、配置兜底）—— 见 ADR-0013 |
 | `resource_manager.py` | **改造** | 文件路径 → HTTP 静态资源 URL |
 | `gui/*` (PySide6) | **废弃** | 全部由 Vue 前端替代 |
 

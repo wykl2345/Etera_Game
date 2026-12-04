@@ -1,0 +1,24 @@
+# 同行者打招呼台词 —— 点 Hub「同行者」栏的头像 → 气泡里随机说一句
+#
+# ⚠ 这是**占位兜底**，不是正式文案（ADR-0013）。台词属剧情文本，最终由文本线
+#   写进剧本的 companion 表，剧本提供优先于本文件：
+#
+#       return {
+#           on_event = "dialogue:reimu",
+#           companion = { char = "reimu", greetings = { "……有事？", "走快点。" } },
+#           execute = function() ... end,
+#       }
+#
+#   写了剧本表之后，本文件对应条目可以删。
+#
+# 硬规则：单句 ≤ 30 字（气泡最多两行）、角色色口径见 docs/文本规范.md、
+# 不写语气描写、不写玩家台词。每次点击随机，且不会连续重复同一句。
+
+greet:
+  # reimu 的台词已由 Data/scenarios/characters/reimu/dialogue.lua 的
+  # `companion = { char = "reimu", greetings = {…} }` 提供（剧本优先），此处不再留占位。
+  marisa:
+    - "走啦走啦，磨蹭什么！"
+    - "这一带我熟，跟紧点儿。"
+    - "要不要顺便捡点蘑菇？"
+    - "看什么看，走啊。"

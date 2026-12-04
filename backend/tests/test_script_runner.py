@@ -696,13 +696,15 @@ class TestEndToEnd:
 
     @pytest.mark.skipif(not LUPA_AVAILABLE, reason="lupa 不可用")
     def test_morning_call_daily_event(self, env):
-        """早晨问候：每个角色各有剧本，day≥2 随机触发，当天最多一次。
+        """早晨问候：day≥2 且好感到友人档（350）后随机触发，当天最多一次。
 
-        两个角色剧本各 50% 概率，所以单天可能都不触发 —— 循环多天直到触发。
+        两个角色剧本各 40~60% 概率，所以单天可能都不触发 —— 循环多天直到触发。
+        好感门槛见 ADR-0013（不到友人档不来叫醒）。
         """
         bus, ctx, output = env["bus"], env["ctx"], env["output"]
         sched = env["scheduler"]
 
+        ctx.set_character_relation("reimu", 350)     # 友人档：够格被叫醒
         ctx.set_global_flag("mushroom_test", "triggered", True)
         ctx.set_global_flag("demo", "minigame_done", True)
 
@@ -737,6 +739,38 @@ class TestEndToEnd:
         assert fired_opts is not None, "15 天内早晨问候一次都没触发"
         assert fired_opts == ["起来了", "再睡五分钟", "装作没听见"]
         assert fired_day >= 2
+
+    @pytest.mark.skipif(not LUPA_AVAILABLE, reason="lupa 不可用")
+    def test_morning_requires_friend_tier(self, env):
+        """好感不到友人档（<350）时，早晨剧本不打扰玩家（ADR-0013）。"""
+        bus, ctx, output = env["bus"], env["ctx"], env["output"]
+        sched = env["scheduler"]
+        ctx.set_character_relation("reimu", 349)
+        ctx.set_character_relation("marisa", 349)
+        ctx.set_global_flag("mushroom_test", "triggered", True)
+        ctx.set_global_flag("demo", "minigame_done", True)
+        # 隔离 interferer：咖啡店 day≥5 + 好感≥6 会触发并 +60 好感，
+        # 好感一旦被抬过 350 就会解掉本用例要验的门槛
+        ctx.set_global_flag("coffee_mod", "met_at_cafe", True)
+
+        handled = set()
+        fired = []
+        for day in range(2, 12):
+            ctx.set_day(day)
+            t = threading.Thread(target=lambda: bus.emit("on_day_begin"), daemon=True)
+            t.start()
+            deadline = time.time() + 1.5
+            while time.time() < deadline and t.is_alive():
+                for m in output.messages:
+                    if m["type"] == "ui.ask_choice" and m["requestId"] not in handled:
+                        handled.add(m["requestId"])
+                        if m["payload"]["options"][0] == "起来了":
+                            fired.append(day)
+                        sched.resolve_wait(m["requestId"], choice_index=1)
+                time.sleep(0.05)
+            t.join(timeout=2)
+
+        assert fired == [], f"好感不足时不应被叫醒（触发了第 {fired} 天）"
 
     @pytest.mark.skipif(not LUPA_AVAILABLE, reason="lupa 不可用")
     def test_morning_event_skipped_when_already_done(self, env):

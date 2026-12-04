@@ -15,7 +15,14 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, Optional
 
 from engine.api_bridge import STAT_LABELS
-from engine.bootstrap import init_engine
+from engine.bootstrap import init_engine, release_companion, sync_companion_location
+from engine.companion import (
+    COMPANION_MIN_RELATION,
+    SLEEP_TOGETHER_MIN_RELATION,
+    WAKE_DAY_KEY,
+    WAKE_TARGET_KEY,
+)
+from engine.scenes import push_scene_music
 from engine.script_runner import ScriptAbortedError, UIOutput
 
 logger = logging.getLogger(__name__)
@@ -194,12 +201,99 @@ def _find_button(bundle: Any, event_name: str) -> Any:
     return None
 
 
+def _button_state(bundle: Any, btn: Any, stamina: int) -> tuple:
+    """按钮的「变灰」判定（可用性 + 原因）。条件类隐藏在外层处理。"""
+    available, reason = True, None
+    daily_limit = getattr(btn, "daily_limit", 0) or 0
+    if daily_limit > 0:
+        used = _action_used(bundle, btn.event)
+        if used >= daily_limit:
+            available, reason = False, f"今天已用 {used}/{daily_limit} 次"
+    stamina_cost = getattr(btn, "stamina_cost", 0) or 0
+    if available and stamina_cost > 0 and stamina < stamina_cost:
+        available, reason = False, f"体力不足（需要 {stamina_cost}）"
+    return available, reason
+
+
+def _invite_blocked(bundle: Any, char_id: str) -> Optional[str]:
+    """能否邀请该角色同行：None = 可以，否则返回原因（前端置灰文案）。"""
+    if not char_id:
+        return "没有指定角色"
+    ctx = bundle.ctx
+    if ctx.get_companion() == char_id:
+        return "已经同行"
+    ch = ctx.get_character(char_id)
+    if ch is None:
+        return "没有这个角色"
+    if ch.location != ctx.get_location():
+        return "她不在这里"
+    if ctx.get_character_relation(char_id) < COMPANION_MIN_RELATION:
+        return f"好感不足（{ctx.get_character_relation(char_id)}/{COMPANION_MIN_RELATION}）"
+    return None
+
+
+def _companion_payload(bundle: Any) -> Optional[Dict[str, Any]]:
+    """同行者信息（Hub 的「同行者」横条用）；没有同行者返回 None。"""
+    ctx = bundle.ctx
+    companion_id = ctx.get_companion()
+    if not companion_id:
+        return None
+    ch = ctx.get_character(companion_id)
+    if ch is None:
+        return None
+    book = getattr(bundle, "companions", None)
+    return {
+        "char_id": companion_id,
+        "name": ch.name,
+        "relation": ch.relation,
+        "location": ch.location,
+        # 没有台词时前端不弹气泡（点击给提示），避免空白气泡
+        "has_greetings": bool(book.has_lines(companion_id)) if book else False,
+    }
+
+
+def _mark_wake_target(bundle: Any, char_id: str) -> None:
+    """同寝后给「第二天早晨」开一张强制叫醒票（ADR-0013）。
+
+    剧本读 daily.wake_target / wake_day：命中就跳过概率判定与好感门槛。
+    天数写死为"明天"，所以票过期自动失效，不需要清理逻辑。
+    """
+    bundle.ctx.set_global_flag("daily", WAKE_TARGET_KEY, char_id)
+    bundle.ctx.set_global_flag("daily", WAKE_DAY_KEY, bundle.ctx.get_day() + 1)
+
+
+def _sleep_together_state(bundle: Any) -> Dict[str, Any]:
+    """「与她同寝」是否可用：需要同行者 + 能睡觉 + 恋爱档好感。"""
+    ctx = bundle.ctx
+    companion_id = ctx.get_companion()
+    scenes = getattr(bundle, "scenes", None)
+    if not companion_id:
+        return {"ok": False, "char": None, "reason": "没有同行者"}
+    current = ctx.get_location()
+    if scenes is None or not scenes.can_sleep(current, ctx):
+        return {"ok": False, "char": companion_id,
+                "reason": f"{scenes.name_of(current) if scenes else '这里'}睡不着"}
+    relation = ctx.get_character_relation(companion_id)
+    if relation < SLEEP_TOGETHER_MIN_RELATION:
+        return {"ok": False, "char": companion_id,
+                "reason": f"好感不足（{relation}/{SLEEP_TOGETHER_MIN_RELATION}）"}
+    ch = ctx.get_character(companion_id)
+    return {"ok": True, "char": companion_id, "name": ch.name if ch else companion_id,
+            "reason": None}
+
+
 def _hub_payload(bundle: Any) -> Dict[str, Any]:
-    """Hub 数据：当前场景 + 该场景下的角色 + 可用行动按钮。
+    """Hub 数据：当前场景 + 该场景下的角色 + 可用行动按钮 + 同行者 + 约会入口。
 
     过滤规则（与玩家约定一致）：
       - **条件不满足 → 隐藏**：好感门槛、前置 flag、hide_flag、角色不在本场景
       - **暂时不可用 → 变灰**：体力不足、当天次数用完
+
+    除既有的 `buttons`（全部可见按钮，保持向后兼容）外，额外给：
+      - `companion`：同行者（无则 null）
+      - `dates`：本地点可发起的约会（= buttons 里 date_scene 等于当前地点的那些）
+      - `sleep_together`：同寝可用性
+      - `rules`：两项好感门槛（前端不硬编码数字）
     """
     scenes = getattr(bundle, "scenes", None)
     catalog = getattr(bundle, "catalog", None)
@@ -221,13 +315,20 @@ def _hub_payload(bundle: Any) -> Dict[str, Any]:
         "adjacent": scenes.reachable(scene_id) if scenes else [],
     }
 
+    companion_id = bundle.ctx.get_companion()
+
     # 只显示与玩家同场景的角色
-    chars = [
-        {"char_id": cid, "name": ch.name, "relation": ch.relation,
-         "location": ch.location}
-        for cid, ch in bundle.ctx.get_all_characters().items()
-        if ch.location == scene_id
-    ]
+    chars = []
+    for cid, ch in bundle.ctx.get_all_characters().items():
+        if ch.location != scene_id:
+            continue
+        chars.append({
+            "char_id": cid, "name": ch.name, "relation": ch.relation,
+            "location": ch.location,
+            "companion": cid == companion_id,
+            # None = 可以邀请；字符串 = 为什么不能邀请（前端置灰提示）
+            "invite_reason": None if cid == companion_id else _invite_blocked(bundle, cid),
+        })
 
     stamina = bundle.ctx.get_player_stat("stamina", 0)
     items = []
@@ -259,25 +360,42 @@ def _hub_payload(bundle: Any) -> Dict[str, Any]:
             continue
 
         # ── 变灰类条件 ──
-        available, reason = True, None
-        daily_limit = getattr(btn, "daily_limit", 0) or 0
-        if daily_limit > 0:
-            used = _action_used(bundle, btn.event)
-            if used >= daily_limit:
-                available, reason = False, f"今天已用 {used}/{daily_limit} 次"
-        stamina_cost = getattr(btn, "stamina_cost", 0) or 0
-        if available and stamina_cost > 0 and stamina < stamina_cost:
-            available, reason = False, f"体力不足（需要 {stamina_cost}）"
+        available, reason = _button_state(bundle, btn, stamina)
 
         d = btn.to_dict()
         d["available"] = available
         d["reason"] = reason
-        d["used_today"] = _action_used(bundle, btn.event) if daily_limit else None
+        d["used_today"] = _action_used(bundle, btn.event) if btn.daily_limit else None
+        # 约会按钮：她是否就在你身边（前端在主角行动栏加「同行」标记）
+        d["with_companion"] = bool(companion_id) and companion_id == btn.char
         items.append(d)
 
     items.sort(key=lambda b: (b["char"], b["order"]))
     chars.sort(key=lambda c: c["char_id"])
-    return {"scene": scene_info, "characters": chars, "buttons": items}
+
+    # 本地点可发起的约会：**必须带着她**（同行者）+ date_scene 指向当前地点。
+    # 只"在场"不算——约会是同行之后的动作（ADR-0013 §5）。
+    dates = [
+        {**b, "scene": b["date_scene"]}
+        for b in items
+        if b.get("date_scene")
+        and b["date_scene"] == scene_id
+        and companion_id == b["char"]
+    ]
+    dates.sort(key=lambda b: b["order"])
+
+    return {
+        "scene": scene_info,
+        "characters": chars,
+        "buttons": items,
+        "dates": dates,
+        "companion": _companion_payload(bundle),
+        "sleep_together": _sleep_together_state(bundle),
+        "rules": {
+            "companion_min_relation": COMPANION_MIN_RELATION,
+            "sleep_together_min_relation": SLEEP_TOGETHER_MIN_RELATION,
+        },
+    }
 
 
 def _send_characters(bundle: Any, output: UIOutput) -> None:
@@ -300,19 +418,8 @@ def _send_background(bundle: Any, output: UIOutput, scene_id: str) -> None:
 
 
 def _send_scene_music(bundle: Any, output: UIOutput, scene_id: str) -> None:
-    """按地点推 BGM：有曲子就播（前端按曲名去重），没配就停。
-
-    场景表 `music` 缺省回落到顶层 `default_music`；写 "" 表示该地点静音。
-    """
-    scenes = getattr(bundle, "scenes", None)
-    if scenes is None:
-        return
-    music = scenes.music_of(scene_id)
-    if music:
-        output.send({"type": "audio.music_play",
-                     "payload": {"name": music, "volume": 0.7, "loop": True}})
-    else:
-        output.send({"type": "audio.music_stop", "payload": {"fade_out": True}})
+    """按地点推 BGM（实现见 scenes.push_scene_music，剧本移动时也走同一处）。"""
+    push_scene_music(output, getattr(bundle, "scenes", None), scene_id)
 
 
 def _apply_use_effects(bundle: Any, item: Any) -> list[str]:
@@ -599,6 +706,8 @@ async def handle_connection(
                                          "reason": None if ok else "读取存档失败",
                                          "dialogue": bundle.save_manager._last_dialogue}})
                 if ok:
+                    # 读档可能换了地点：同行者跟着档里的位置走
+                    sync_companion_location(bundle)
                     _send_background(bundle, output, bundle.ctx.get_location())
                     bundle.api._push_status()
                     # 触发 on_load 系统事件：剧本可监听恢复剧情
@@ -646,6 +755,7 @@ async def handle_connection(
                              "payload": {"ok": False, "reason": "这里去不了"}})
             else:
                 bundle.ctx.set_location(target)
+                sync_companion_location(bundle)
                 _send_background(bundle, output, target)
                 bundle.api._push_status()
                 output.send({"type": "move.result",
@@ -658,6 +768,7 @@ async def handle_connection(
             home_scene = "home"
             if scenes is not None and scenes.exists(home_scene):
                 bundle.ctx.set_location(home_scene)
+                sync_companion_location(bundle)
                 _send_background(bundle, output, home_scene)
                 bundle.api._push_status()
                 output.send({"type": "move.result",
@@ -670,19 +781,36 @@ async def handle_connection(
         elif mtype == "game.sleep":
             scenes = getattr(bundle, "scenes", None)
             current = bundle.ctx.get_location()
+            together_with = ""
+            # 「与她同寝」：只有同行者 + 可睡觉地点 + 恋爱档好感才允许
+            if payload.get("together"):
+                state = _sleep_together_state(bundle)
+                if not state["ok"]:
+                    output.send({"type": "sleep.result",
+                                 "payload": {"ok": False, "together": True,
+                                             "reason": state["reason"]}})
+                    return
+                together_with = str(state["char"])
             if scenes is None or not scenes.can_sleep(current, bundle.ctx):
                 output.send({"type": "sleep.result",
                              "payload": {"ok": False,
                                          "reason": f"{scenes.name_of(current) if scenes else '这里'}睡不着"}})
             else:
-                def do_sleep() -> None:
+                def do_sleep(together: str = "") -> None:
                     recorder.begin()
+                    if together:
+                        # 同寝：她留下过夜，并给第二天早晨开一张"百分百叫醒"的票
+                        _mark_wake_target(bundle, together)
+                    else:
+                        # 普通睡觉：同行者各自回家（避免"永久黏着"）
+                        release_companion(bundle)
                     # 睡觉恢复体力（上限封顶）
                     max_stamina = bundle.ctx.get_player_stat("max_stamina", 100)
                     bundle.ctx.set_player_stat("stamina", max_stamina)
                     bundle.api._push_status()
                     # 先回执：前端据此切到叙事界面（下一天可能有早晨事件要播）
-                    output.send({"type": "sleep.result", "payload": {"ok": True}})
+                    output.send({"type": "sleep.result",
+                                 "payload": {"ok": True, "together": bool(together)}})
                     bundle.bus.emit("on_day_end")
                     # 推进一天 + 重置时段
                     bundle.ctx.set_day(bundle.ctx.get_day() + 1)
@@ -697,7 +825,7 @@ async def handle_connection(
                                  "payload": {"event": "day_advance"}})
                     # 不在这里推 hub：前端返回 Hub 时会主动拉（此刻数据可能已变）
 
-                sleep_fut = loop.run_in_executor(executor, do_sleep)
+                sleep_fut = loop.run_in_executor(executor, do_sleep, together_with)
                 sleep_fut.add_done_callback(_drain_future)
         elif mtype == "game.inventory":
             catalog = getattr(bundle, "catalog", None)
@@ -806,6 +934,59 @@ async def handle_connection(
                     _send_characters(bundle, output)
         elif mtype == "game.gift":
             handle_gift(bundle, output, payload)
+        elif mtype == "game.companion_invite":
+            # 邀请同行（ADR-0013）：门槛 / 同场景 / 已在同行 都在 _invite_blocked 里判
+            char_id = str(payload.get("char", ""))
+            blocked = _invite_blocked(bundle, char_id)
+            if blocked:
+                output.send({"type": "companion.result",
+                             "payload": {"ok": False, "action": "invite",
+                                         "char": char_id, "reason": blocked}})
+            else:
+                bundle.ctx.set_companion(char_id)
+                bundle.ctx.set_character_location(char_id, bundle.ctx.get_location())
+                ch = bundle.ctx.get_character(char_id)
+                output.send({"type": "companion.result", "payload": {
+                    "ok": True, "action": "invite", "char": char_id,
+                    "name": ch.name if ch else char_id,
+                    "companion": _companion_payload(bundle),
+                }})
+                _send_hub(bundle, output)
+                _send_characters(bundle, output)
+        elif mtype == "game.companion_leave":
+            # 结束同行：她回 base_location
+            if not bundle.ctx.get_companion():
+                output.send({"type": "companion.result",
+                             "payload": {"ok": False, "action": "leave",
+                                         "reason": "现在没有同行者"}})
+            else:
+                released = release_companion(bundle)
+                output.send({"type": "companion.result", "payload": {
+                    "ok": True, "action": "leave", "char": released,
+                    "companion": _companion_payload(bundle),
+                }})
+                _send_hub(bundle, output)
+                _send_characters(bundle, output)
+        elif mtype == "game.greet":
+            # 点同行者头像 → 随机一句招呼（气泡）；台词由剧本/配置提供
+            char_id = str(payload.get("char", ""))
+            if bundle.ctx.get_companion() != char_id:
+                output.send({"type": "companion.result", "payload": {
+                    "ok": False, "action": "greet", "char": char_id,
+                    "reason": "她没跟你在一起"}})
+            else:
+                book = getattr(bundle, "companions", None)
+                line = book.pick(char_id) if book else None
+                if line is None:
+                    output.send({"type": "companion.result", "payload": {
+                        "ok": False, "action": "greet", "char": char_id,
+                        "reason": "还没有可用的招呼台词"}})
+                else:
+                    ch = bundle.ctx.get_character(char_id)
+                    output.send({"type": "companion.say", "payload": {
+                        "char": char_id, "name": ch.name if ch else char_id,
+                        "text": line,
+                    }})
         elif mtype == "game.characters":
             # 前端打开角色一览/详情时拉取
             _send_characters(bundle, output)

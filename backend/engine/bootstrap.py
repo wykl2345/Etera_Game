@@ -16,7 +16,8 @@ from engine.event_bus import EventBus
 from engine.game_context import GameContext, StatBlock
 from engine.loader import ScenarioLoader
 from engine.catalog import Catalog
-from engine.scenes import SceneRegistry
+from engine.companion import CompanionBook
+from engine.scenes import SceneRegistry, push_scene_music
 from engine.sandbox import LuaSandbox
 from engine.settings import GameSettings
 from engine.script_runner import ScriptScheduler, UIOutput
@@ -38,6 +39,7 @@ class EngineBundle:
     scenes: Any = None
     catalog: Any = None
     settings: Any = None
+    companions: Any = None
 
 
 def _apply_characters(ctx: GameContext, cm: CharacterModel) -> None:
@@ -52,6 +54,36 @@ def _apply_characters(ctx: GameContext, cm: CharacterModel) -> None:
         ch.location = data["location"]
         for key, value in data["flags"].items():
             ctx.set_character_flag(data["id"], key, value)
+
+
+def sync_companion_location(bundle: "EngineBundle") -> None:
+    """让同行者跟着玩家走（移动 / 回家 / 读档 / 剧本改地点都要调）。
+
+    同行者的 location 与玩家保持一致 —— Hub 只显示同场景角色，
+    不跟着走的话她会瞬间从所有列表里消失。
+    """
+    companion = bundle.ctx.get_companion()
+    if not companion:
+        return
+    ch = bundle.ctx.get_character(companion)
+    if ch is None:
+        bundle.ctx.set_companion("")   # 角色没了（剧本删了 YAML）→ 清掉状态
+        return
+    ch.location = bundle.ctx.get_location()
+
+
+def release_companion(bundle: "EngineBundle") -> str:
+    """结束同行：她回自己的 base_location，返回被放开的角色 id。"""
+    companion = bundle.ctx.get_companion()
+    if not companion:
+        return ""
+    ch = bundle.ctx.get_character(companion)
+    if ch is not None:
+        template = bundle.character_model.get_template(companion)
+        home = getattr(template, "base_location", "") if template else ""
+        ch.location = home or ch.location
+    bundle.ctx.set_companion("")
+    return companion
 
 
 def _apply_start_state(ctx: GameContext, settings: Optional[GameSettings]) -> None:
@@ -133,6 +165,19 @@ def init_engine(
         ),
         settings=settings,
     )
+    # 同行者台词库：剧本提供优先，Data/config/companion.yaml 占位兜底（ADR-0013）
+    bundle.companions = CompanionBook(config_dir / "companion.yaml")
+    for char_id, lines in loader.companion_greetings.items():
+        bundle.companions.add_scenario_lines(char_id, lines)
+
+    # 剧本里 world.set_location 之后要做两件系统动作：
+    #   ① 同行者跟着走；② 按新地点推 BGM（剧本不必自己播歌）
+    def _on_script_location(old: str, new: str) -> None:
+        sync_companion_location(bundle)
+        push_scene_music(output, bundle.scenes, new)
+
+    api.location_hook = _on_script_location
+
     # status.sync 用中文地点名（存档/状态栏不再显示 hakurei_shrine 这种 id）
     bundle.api.scene_names = bundle.scenes.name_of
     if not bundle.scenes.exists(settings.start_location):

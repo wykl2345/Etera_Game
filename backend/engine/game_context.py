@@ -222,6 +222,8 @@ class GameContext:
                 "location": "home",
                 "season": "spring",
                 "weather": "clear",
+                # 同行者（角色 id，空串 = 独自行动）。随存档保存，见 ADR-0013。
+                "companion": "",
             }
             self._player: Dict[str, Any] = {
                 "stats": StatBlock(),
@@ -265,6 +267,14 @@ class GameContext:
 
     def set_location(self, location: str) -> None:
         self.set_world("location", location)
+
+    # ── 同行者（ADR-0013）────────────────────────────────────
+    def get_companion(self) -> str:
+        """当前同行者角色 id；空串 = 没有同行者。"""
+        return str(self.get_world("companion", "") or "")
+
+    def set_companion(self, char_id: str) -> None:
+        self.set_world("companion", str(char_id or ""))
 
     # ── 玩家 ──────────────────────────────────────────────────
     def get_player(self, key: str, default: Any = None) -> Any:
@@ -517,6 +527,10 @@ class GameContext:
             world = data.get("world")
             if isinstance(world, dict):
                 self._world.update(world)
+                # 老存档没有 companion 字段：必须显式归零，否则会把读档前
+                # 的同行者状态"带进"刚读的档（视觉/行为与存档不一致）
+                if "companion" not in world:
+                    self._world["companion"] = ""
             player = data.get("player")
             if isinstance(player, dict):
                 if isinstance(player.get("stats"), dict):

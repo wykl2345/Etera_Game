@@ -71,6 +71,8 @@ class LuaAPI:
         self._sandbox = sandbox
         # 场景 id → 显示名（bootstrap 在场景表加载后注入；未注入时退回 id）
         self.scene_names: Optional[Callable[[str], str]] = None
+        # 剧本改地点后的系统动作（同行者跟随 / 换 BGM）：bootstrap 注入 (old, new)
+        self.location_hook: Optional[Callable[[str, str], None]] = None
         # 互动历史记录上下文（data.log_start 开启，log_commit 提交）
         self._log_ctx: Optional[Dict[str, Any]] = None
 
@@ -634,10 +636,20 @@ class LuaAPI:
 
         与 set_time 同理：系统动作（game.move / game.home）不发这个事件。
         `on_scene_change` 在本引擎里与 on_location_change 同义，暂不重复发。
+
+        地点真的变了还会触发系统动作：同行者跟随、按新地点切换 BGM
+        （`location_hook`，由 bootstrap 注入）。背景仍由剧本自己 set_background——
+        引擎不替剧本换画面（见审计文档 §二）。
         """
         old = self._ctx.get_location()
         new = str(location)
         self._ctx.set_location(new)
         self._push_status()
-        if new != old:
-            self._bus.emit("on_location_change", old=old, new=new)
+        if new == old:
+            return
+        self._bus.emit("on_location_change", old=old, new=new)
+        if self.location_hook is not None:
+            try:
+                self.location_hook(old, new)
+            except Exception:  # noqa: BLE001 - 跟随/换歌失败不该中断剧本
+                logger.exception("location_hook 执行失败: %s → %s", old, new)
