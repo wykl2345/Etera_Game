@@ -22,11 +22,11 @@ import random
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from engine.protocol import COMPANION_MIN_RELATION, SLEEP_TOGETHER_MIN_RELATION
+
 logger = logging.getLogger(__name__)
 
-# 好感门槛（与 ADR-0013、两个 morning.lua 的注释保持一致）
-COMPANION_MIN_RELATION = 350
-SLEEP_TOGETHER_MIN_RELATION = 1050
+# 好感门槛来自唯一事实来源 protocol/ws_schema.json（与 ADR-0013、两个 morning.lua 保持一致）
 
 # 同寝后第二天早晨的强制叫醒：引擎写入这两个 flag，剧本读取
 WAKE_TARGET_KEY = "wake_target"

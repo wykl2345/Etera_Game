@@ -627,3 +627,59 @@ describe('CompanionBar 源码守卫', () => {
     expect(tpl).toContain(':ref="setTileEl"')
   })
 })
+
+// ── WS 协议与共享常量契约（NFR-3 / TASK-006）─────────────────────────────────
+describe('WS 协议契约一致性（protocol/ws_schema.json）', () => {
+  it('前端发送的 WS 消息类型全部在 schema 中登记', async () => {
+    const { WS_SCHEMA } = await import('../protocol/schema')
+    const schemaC2S = new Set(Object.keys(WS_SCHEMA.client_to_server))
+    const gameSrc = readFileSync(fileURLToPath(new URL('./game.ts', import.meta.url)), 'utf8')
+    const sent = new Set<string>()
+    for (const m of gameSrc.matchAll(/wsClient\.send\(\s*\{\s*type:\s*['"]([a-z0-9_]+\.[a-z0-9_]+)['"]/g)) {
+      sent.add(m[1])
+    }
+    const missing = [...sent].filter((t) => !schemaC2S.has(t))
+    expect(missing).toEqual([])
+  })
+
+  it('schema 要求处理的服务端消息均在 game.ts 或 audio.ts 中有监听', async () => {
+    const { WS_SCHEMA } = await import('../protocol/schema')
+    const gameSrc = readFileSync(fileURLToPath(new URL('./game.ts', import.meta.url)), 'utf8')
+    const audioSrc = readFileSync(fileURLToPath(new URL('../audio.ts', import.meta.url)), 'utf8')
+
+    const gameHandlers = new Set<string>()
+    for (const m of gameSrc.matchAll(/wsClient\.on\(\s*['"]([a-z0-9_]+\.[a-z0-9_]+)['"]/g)) {
+      gameHandlers.add(m[1])
+    }
+    const audioHandlers = new Set<string>()
+    for (const m of audioSrc.matchAll(/['"](audio\.[a-z_]+)['"]/g)) {
+      audioHandlers.add(m[1])
+    }
+
+    const unhandled: string[] = []
+    for (const [type, meta] of Object.entries(WS_SCHEMA.server_to_client)) {
+      const target = (meta as { handled_by: string }).handled_by
+      if (target === 'game_store' && !gameHandlers.has(type)) unhandled.push(type)
+      if (target === 'audio' && !audioHandlers.has(type)) unhandled.push(type)
+    }
+    expect(unhandled).toEqual([])
+  })
+
+  it('共享好感阶段表在 -150 边界与 ADR-0011 一致，且 delete.result 正确弹提示', async () => {
+    const { RELATION_STAGES } = await import('../protocol/schema')
+    const findStage = (rel: number) =>
+      RELATION_STAGES.find((s) => rel >= s.lo && rel <= s.hi)?.key
+    expect(findStage(-151)).toBe('hostile')
+    expect(findStage(-150)).toBe('distant')
+    expect(findStage(349)).toBe('neutral')
+    expect(findStage(350)).toBe('friendly')
+    expect(findStage(1400)).toBe('soulmate')
+
+    const s = useGameStore()
+    s.bindHandlers()
+    dispatch({ type: 'delete.result', payload: { ok: true, slot_id: 1 } })
+    expect(s.toast).toBe('存档已删除')
+    dispatch({ type: 'delete.result', payload: { ok: false, slot_id: 1 } })
+    expect(s.toast).toBe('删除存档失败')
+  })
+})

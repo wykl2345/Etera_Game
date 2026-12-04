@@ -797,6 +797,16 @@ export const useGameStore = defineStore('game', {
         this.charactersList = p.characters ?? []
       })
 
+      // 删除存档回执
+      wsClient.on('delete.result', (m) => {
+        const p = (m.payload ?? {}) as { ok?: boolean; slot_id?: number }
+        if (p.ok) {
+          this.showToast('存档已删除')
+        } else {
+          this.showToast('删除存档失败')
+        }
+      })
+
       // Hub 数据：角色卡片 + 剧本注册的行动按钮
       wsClient.on('hub.buttons', (m) => {
         const p = (m.payload ?? {}) as {
@@ -1565,7 +1575,6 @@ export const useGameStore = defineStore('game', {
 
     deleteSave(slotId: number): void {
       wsClient.send({ type: 'game.delete_save', payload: { slot_id: slotId } })
-      this.showToast('存档已删除')
     },
 
     /** 玩家点击游戏画面：推进文本（背景/文本区委托） */

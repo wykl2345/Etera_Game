@@ -102,7 +102,11 @@ async def _sender(websocket: Any, queue: asyncio.Queue) -> None:
 SELL_RATIO = 0.5
 
 # 一天内的时段顺序（dawn 是剧本专用时刻，不参与日常推进）
-TIME_ORDER = ["morning", "afternoon", "evening", "night"]
+from engine.protocol import (
+    GIFT_DAILY_CAP,
+    RELATION_STAGES as _RELATION_STAGES,
+    TIME_ORDER,
+)
 
 
 def _spend_time(bundle: Any) -> str:
@@ -119,22 +123,6 @@ def _spend_time(bundle: Any) -> str:
         bundle.api._push_status()
         return nxt
     return cur
-
-# 关系阶段门槛（无上下限：好感度一直累积，阶段按阈值推进）
-# 每段 350 点，配合每日约 50 点的中位收益 → 单角色约 4 周通关（28 天）。
-_RELATION_STAGES = [
-    (-10**9, -150, "敌视", "hostile"),
-    (-149, -1, "疏远", "distant"),
-    (0, 349, "中立", "neutral"),
-    (350, 699, "友人", "friendly"),
-    (700, 1049, "亲密", "close"),
-    (1050, 1399, "恋爱", "love"),
-    (1400, 10**9, "伴侣", "soulmate"),
-]
-
-# 每角色每天通过「礼物」能涨的好感上限（≈ 两件普通礼物）；剧情道具（category: key）
-# 与不涨好感的道具不占预算。数字与 docs/adr/0011-relationship-economy.md 的节奏表配套。
-GIFT_DAILY_CAP = 75
 
 
 def _relation_stage(relation: int) -> Dict[str, str]:

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useGameStore, ASSET_BASE } from '../stores/game'
+import { RELATION_STAGES as STAGES } from '../protocol/schema'
 
 const store = useGameStore()
 
@@ -29,16 +30,7 @@ const STAT_ROWS: { key: string; label: string }[] = [
   { key: 'level', label: '等级' },
 ]
 
-/** 关系阶段表（7 段，与后端 ws_gateway._RELATION_STAGES 保持一致；好感度无上限） */
-const STAGES = [
-  { label: '敌视', lo: -Infinity, hi: -151 },
-  { label: '疏远', lo: -150, hi: -1 },
-  { label: '中立', lo: 0, hi: 349 },
-  { label: '友人', lo: 350, hi: 699 },
-  { label: '亲密', lo: 700, hi: 1049 },
-  { label: '恋爱', lo: 1050, hi: 1399 },
-  { label: '伴侣', lo: 1400, hi: Infinity },
-]
+/** 关系阶段表直接引用唯一事实来源 protocol/ws_schema.json（NFR-3 / ADR-0011） */
 
 const portraitUrl = computed(() =>
   ch.value ? `${ASSET_BASE}/images/characters/${ch.value.char_id}/normal.png` : '',
