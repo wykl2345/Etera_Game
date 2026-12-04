@@ -49,6 +49,11 @@ priority 可选值：low / normal / high / critical（默认 normal）。
             -- 【时序类：不满足就隐藏按钮】（读的是系统时间，不是剧情 flag）
             require_time = "night",    -- 只在此时段出现（morning/afternoon/evening/night/dawn）
             require_day_min = 5,       -- 天数下限（游戏第 5 天起才出现）
+
+            -- 【约会类：写了这一行，入口会被提到主角行动栏并高亮】
+            -- 值是"发起地点"（scenes.yaml 的地点 id）。要求：同行者就是该角色、
+            -- 且玩家正处在这个地点，才出现（ADR-0013）。
+            date_scene = "market",
         },
         execute = function() ... end
     }
@@ -123,6 +128,9 @@ require_day_min 是"按天解锁"，require_flag 是"按剧情解锁"：日常�
     on_dialogue_start / on_dialogue_end  对话开始/结束
     on_battle_start / on_battle_end      战斗开始/结束
 
+> 早晨叫醒（on_day_begin）的两档规则（ADR-0013）：好感 ≥ 350 才有"偶尔来叫醒"（概率判定）；
+> 同寝次日 100% 由该角色叫醒（读 daily.wake_target / daily.wake_day），不再掷骰子。
+
 > 为什么系统动作（Hub 移动 / 回家 / 睡觉 / 下一天）不 emit on_location_change /
 > on_time_change：这些动作在 asyncio 主循环里执行，同步跑 Lua 监听者会把主循环卡住
 > （监听者里再调 ask_choice 就是死锁）。需要"地点变了"的副作用，请写进那个地点的剧本，
@@ -130,6 +138,38 @@ require_day_min 是"按天解锁"，require_flag 是"按剧情解锁"：日常�
 
 自定义游戏事件由 event.emit() 触发，Mod之间通过事件总线解耦。
 
+
+--------------------------------------------------------------------------------
+一.7、同行者与约会入口（可选）
+--------------------------------------------------------------------------------
+
+剧本返回表可以声明同行者台词；玩家把该角色设为同行者后，点 Hub 上的头像会随机冒一句：
+
+    return {
+        on_event = "dialogue:reimu",
+        companion = {
+            char = "reimu",                       -- 归属角色
+            greetings = { "走吧。别磨蹭。", "路我熟，跟着就行。" },  -- 单句 ≤30 字，最多两行
+            -- 剧本提供优先于 Data/config/companion.yaml 的占位台词
+        },
+        execute = function() ... end
+    }
+
+规则（ADR-0013）：
+
+- **邀请同行**要求该角色好感 ≥ 350（友人档）；**同寝**要求好感 ≥ 1050（恋爱档）。
+  数值唯一定义在 `backend/engine/companion.py`，Lua 侧读不到，脚本里出现字面值时注释写「ADR-0013」。
+- 同行者会跟着玩家走：移动 / 回家 / 读档 / 剧本 `world.set_location` 后，
+  引擎把同行者的 location 同步为玩家位置（不跟随就会从同场景列表里消失）。
+- 普通睡觉得把同行者送回她自己的 `base_location`；同寝则留下过夜，并写两个 flag：
+
+      daily.wake_target = "reimu"    -- 第二天该由谁叫醒
+      daily.wake_day    = 3          -- 哪一天（防止跨天残留）
+
+  剧本读到「wake_target 等于自己 + wake_day 等于今天」时，**跳过概率判定、100% 触发**。
+- 约会入口用 `hub.date_scene = "<地点 id>"` 声明（见一.5）；引擎保证同行者与地点都满足才出现。
+
+> 只有一个同行者栏位（`world.companion`，随存档保存）；多同行者尚未实现。
 
 --------------------------------------------------------------------------------
 二、UI 类 (ui.*) — 显示、输入、音效

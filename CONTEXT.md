@@ -78,6 +78,14 @@ _Avoid_: 记录、进度文件
 执行 Lua 剧本的协程调度核心，负责"脚本暂停等待玩家输入"的挂起/恢复。
 _Avoid_: 脚本运行器、执行器
 
+**同行者 (companion)**:
+当前跟着玩家一起行动的角色（`world.companion`，同时只能有一个）。邀请门槛友人档，可同寝的门槛恋爱档。
+_Avoid_: 队友、随从、跟班
+
+**约会入口 (date scene)**:
+剧本用 `hub.date_scene` 声明「这次约会在哪个地点发起」，引擎要求同行者正是该角色且玩家在该地点，入口才出现。
+_Avoid_: 约会按钮、特殊事件
+
 **全局配置 (game settings)**:
 `Data/config/game_settings.yaml` 中**引擎真正读取**的部分（当前只有 `game.start_day` /
 `start_time_of_day` / `start_location`）。其余 YAML 字段仅为说明，改动不影响行为。
