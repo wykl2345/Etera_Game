@@ -7,7 +7,7 @@
 # # 没有单独配 music 的地点都用这首；素材补齐后按地点覆盖即可
 default_music: shrine_day
 
-regions:
+# regions:
 #   name      区域显示名
 #   adjacent  相邻区域（引擎自动补双向）
 #

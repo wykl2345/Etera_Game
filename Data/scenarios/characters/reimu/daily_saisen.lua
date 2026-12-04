@@ -1,6 +1,6 @@
--- 1→2 档日常：擦亮的赛钱箱（T-01，喜剧向）
+-- 1→2 档日常：擦亮的赛钱箱（T-01，喜剧向，ADR-0011 新制）
 -- 入口：在博丽神社选中灵梦 → 「擦赛钱箱」
--- 条件：好感 ≥ 15；一次性（hide_flag）。不推进阶段。
+-- 条件：好感 ≥ 450 且已完成 1/4；一次性（hide_flag）。不推进阶段。
 -- 场景：神社拜殿前 / 早晨。
 
 return {
@@ -10,7 +10,8 @@ return {
         char = "reimu",
         label = "擦赛钱箱",
         order = 40,
-        require_relation = 15,
+        require_relation = 450,
+        require_flag = "reimu.story_01_done",
         hide_flag = "reimu.saisen_done",
     },
 

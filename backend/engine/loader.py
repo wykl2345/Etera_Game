@@ -86,7 +86,7 @@ class ScenarioLoader:
             return []
         loaded: List[str] = []
         for path in sorted(self.scripts_dir.rglob("*.lua")):
-            rel = str(path.relative_to(self.scripts_dir))
+            rel = path.relative_to(self.scripts_dir).as_posix()
             try:
                 code = path.read_text(encoding="utf-8")
             except OSError as exc:

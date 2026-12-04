@@ -1,6 +1,6 @@
--- 1→2 档日常：一起喝茶（T-01）
+-- 1→2 档日常：一起喝茶（T-01，ADR-0011 新制）
 -- 入口：在博丽神社选中灵梦 → 「一起喝茶」
--- 条件：好感 ≥ 10；一次性（hide_flag）。不推进阶段。
+-- 条件：好感 ≥ 380 且已完成 1/4；一次性（hide_flag）。不推进阶段。
 -- 场景：神社缘侧 / 午后。她第一次把第二只杯子拿出来。
 
 return {
@@ -10,7 +10,8 @@ return {
         char = "reimu",
         label = "一起喝茶",
         order = 39,
-        require_relation = 10,
+        require_relation = 380,
+        require_flag = "reimu.story_01_done",
         hide_flag = "reimu.tea_done",
     },
 

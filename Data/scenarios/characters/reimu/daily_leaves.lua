@@ -1,6 +1,6 @@
--- 1→2 档日常：扫不尽的落叶（T-01，为 2/4「扫不尽的落叶」铺路）
+-- 1→2 档日常：扫不尽的落叶（T-01，为 2/4「扫不尽的落叶」铺路，ADR-0011 新制）
 -- 入口：在博丽神社选中灵梦 → 「陪她扫落叶」
--- 条件：好感 ≥ 20；一次性（hide_flag）。不推进阶段。
+-- 条件：好感 ≥ 550 且已完成 1/4；一次性（hide_flag）。不推进阶段。
 -- 场景：神社院内 / 傍晚。
 
 return {
@@ -10,7 +10,8 @@ return {
         char = "reimu",
         label = "陪她扫落叶",
         order = 41,
-        require_relation = 20,
+        require_relation = 550,
+        require_flag = "reimu.story_01_done",
         hide_flag = "reimu.leaves_done",
     },
 

@@ -319,7 +319,9 @@ def guess_ext(data: bytes, fallback: str = "") -> str:
 
 
 def safe_name(name: str, fallback: str) -> str:
-    name = urllib.parse.unquote(Path(name).name) or fallback
+    # 用跨平台路径切分，避免 Windows 把 "a:b.png" 里的 "a:" 当盘符截断
+    base = re.split(r"[/\\]", name)[-1] if name else ""
+    name = urllib.parse.unquote(base) or fallback
     name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", name).strip(" .")
     return name or fallback
 

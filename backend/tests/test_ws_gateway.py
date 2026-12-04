@@ -1025,3 +1025,25 @@ class TestGiftBudget:
         assert blocked["ok"] is False
         assert b.ctx.get_character_relation("reimu") == 66
         assert b.ctx.get_item_count("煎茶") == 2
+
+    def test_marisa_favorite_glowing_mushroom(self, tmp_path):
+        """魔理沙喜欢 glowing_mushroom（20×1.5=30），验证 favorite_items 使用物品 ID 正确生效。"""
+        b = self._bundle(tmp_path)
+        b.ctx.add_item("glowing_mushroom", 1)
+        res = self._gift(b, "marisa", "glowing_mushroom")
+        assert res["ok"] is True
+        assert res["liked"] is True
+        assert res["gain"] == 30
+
+
+def test_relation_stage_negative_boundary():
+    """ADR-0011 边界：敌视 < -150，疏远 -150 ~ -1，与前端一致。"""
+    from ws_gateway import _relation_stage
+
+    assert _relation_stage(-151)["key"] == "hostile"
+    assert _relation_stage(-150)["key"] == "distant"
+    assert _relation_stage(-1)["key"] == "distant"
+    assert _relation_stage(0)["key"] == "neutral"
+    assert _relation_stage(349)["key"] == "neutral"
+    assert _relation_stage(350)["key"] == "friendly"
+    assert _relation_stage(1400)["key"] == "soulmate"

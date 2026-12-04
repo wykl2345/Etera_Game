@@ -35,8 +35,5 @@ default_flags:
   met_player: false
   quest_active: false
 
-# 关联事件
-events:
-  - "story/intro"
-  - "daily/coffee_shop"
+# 喜欢的物品 ID（必须与 Data/items/items.yaml 的键一致，送礼好感 ×1.5）
 favorite_items: [煎茶, 团子]
