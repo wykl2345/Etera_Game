@@ -1,0 +1,85 @@
+schema_version: 1
+id: TASK-008
+title: 补齐 6 首场景 BGM 并按 scenes.yaml 挂载（原 T-04）
+type: content
+risk: low
+priority: high
+status: DRAFT
+spec_revision: 1
+spec_ref: null
+objective: 补齐神社夜晚 / 主菜单 / 森林 / 市集 / 咖啡店 / 战斗 BGM，经 bgm.py prepare/analyze 体检无告警后挂载到
+  Data/config/scenes.yaml。
+non_goals: []
+dependencies: []
+required_skills:
+- project-development-workflow
+context_refs:
+- docs/音频规范.md
+- Data/config/scenes.yaml
+scope:
+  allowed_paths:
+  - resources/audio/music/**
+  - Data/config/scenes.yaml
+  - docs/音频规范.md
+  protected_paths:
+  - DSL.txt
+  - protocol/ws_schema.json
+  - CONTEXT.md
+  - AGENTS.md
+  allowed_actions:
+  - edit
+  - test
+  constraints:
+  - git commit / push / merge 须用户单独授权
+acceptance:
+- id: AC-01
+  criterion: 每首入库 BGM 通过 bgm.py analyze 无告警
+  method: python tools/bgm.py analyze <file>
+- id: AC-02
+  criterion: scenes.yaml 挂载通过 check_data 且实机试听循环无跳变
+  method: python tools/check_data.py + 人工试听
+verification:
+  commands:
+  - python tools/verify.py --profile all
+  independent_review_required: false
+  human_acceptance_required: true
+approval:
+  granted: false
+  by: null
+  at: null
+  source: null
+  spec_revision: null
+  scope_snapshot: null
+publication:
+  by: null
+  at: null
+execution:
+  owner: null
+  started_at: null
+  base_commit: null
+  branch: null
+  workspace: null
+  checkpoint: null
+blocker: null
+result:
+  summary: null
+  changed_paths: []
+  commit: null
+  diff_ref: null
+  evidence_ref: null
+  known_issues: []
+review:
+  by: null
+  independence: null
+  verdict: null
+  revision: null
+  evidence_ref: null
+closure:
+  accepted_by: null
+  accepted_at: null
+  accepted_revision: null
+  accepted_artifact: null
+  waivers: []
+  delivered_ref: null
+  closed_at: null
+history: []

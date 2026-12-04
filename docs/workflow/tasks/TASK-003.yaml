@@ -1,0 +1,102 @@
+schema_version: 1
+id: TASK-003
+title: 建立工程驱动开发规则与 YAML 工单体系（AGENTS.md + docs/workflow/）
+type: docs
+risk: normal
+priority: high
+status: DONE
+spec_revision: 1
+spec_ref: null
+objective: 参考 project-development-workflow 规范建立根目录 AGENTS.md、docs/workflow/ 目录（protocol.md、task-template.yaml、tasks/、evidence/、board.md）与自动校验/看板生成脚本
+  tools/check_workflow.py。
+non_goals: []
+dependencies: []
+required_skills:
+- project-development-workflow
+context_refs: []
+scope:
+  allowed_paths: &id001
+  - AGENTS.md
+  - docs/workflow/**
+  - tools/check_workflow.py
+  - backend/tests/test_engineering_gates.py
+  protected_paths:
+  - DSL.txt
+  - protocol/ws_schema.json
+  - CONTEXT.md
+  allowed_actions: &id002
+  - edit
+  - test
+  constraints:
+  - git commit / push / merge 须用户单独授权
+acceptance:
+- id: AC-01
+  criterion: 新会话读取 AGENTS.md + board.md 可无损冷恢复项目状态
+  method: 人工检查 + check_workflow
+- id: AC-02
+  criterion: check_workflow.py 校验全部工单合法性并自动生成同步的 board.md
+  method: python tools/check_workflow.py --check-board
+verification:
+  commands:
+  - python tools/verify.py --profile all
+  independent_review_required: false
+  human_acceptance_required: true
+approval:
+  granted: true
+  by: user
+  at: '2026-12-05T01:38:19+08:00'
+  source: artifact:etera_game_audit_and_engineering_transition.md (user approved)
+  spec_revision: 1
+  scope_snapshot:
+    allowed_paths: *id001
+    allowed_actions: *id002
+publication:
+  by: user
+  at: '2026-12-05T01:38:19+08:00'
+execution:
+  owner: antigravity-agent
+  started_at: '2026-12-05T01:46:00+08:00'
+  base_commit: 18720fe
+  branch: main
+  workspace: scratch/Etera_Game
+  checkpoint: completed
+blocker: null
+result:
+  summary: 完成 AGENTS.md、docs/workflow/ 协议与模板、tools/check_workflow.py 与回归单测。
+  changed_paths:
+  - AGENTS.md
+  - docs/workflow/README.md
+  - docs/workflow/protocol.md
+  - docs/workflow/task-template.yaml
+  - tools/check_workflow.py
+  commit: workflow-commit
+  diff_ref: working-tree
+  evidence_ref: docs/workflow/evidence/TASK-003.yaml
+  known_issues: []
+review:
+  by: antigravity-agent
+  independence: SELF_REVIEW
+  verdict: PASS
+  revision: 1
+  evidence_ref: docs/workflow/evidence/TASK-003.yaml
+closure:
+  accepted_by: user
+  accepted_at: '2026-12-05T01:57:08+08:00'
+  accepted_revision: 1
+  accepted_artifact: workflow-commit
+  waivers: []
+  delivered_ref: workflow-commit
+  closed_at: '2026-12-05T01:59:30+08:00'
+history:
+- from: DRAFT
+  to: ACCEPTANCE
+  by: antigravity-agent
+  at: '2026-12-05T01:46:00+08:00'
+  reason: 完成工作流基础设施搭建与自检
+  evidence_ref: docs/workflow/evidence/TASK-003.yaml
+- from: ACCEPTANCE
+  to: DONE
+  by: user
+  at: '2026-12-05T01:59:30+08:00'
+  reason: 用户验收通过并授权按完成度提交到仓库
+  evidence_ref: docs/workflow/evidence/TASK-003.yaml

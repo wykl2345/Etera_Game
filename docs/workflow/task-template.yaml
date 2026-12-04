@@ -1,0 +1,74 @@
+# 复制为 docs/workflow/tasks/TASK-XXX.yaml；所有占位符必须替换。
+schema_version: 1
+id: TASK-XXX
+title: 待填写
+type: feature # feature | bug | spike | refactor | content | docs
+risk: normal # low | normal | high
+priority: normal # low | normal | high
+status: DRAFT # DRAFT | APPROVED | READY | RUNNING | REVIEW | CHANGES_REQUESTED | ACCEPTANCE | BLOCKED | DONE | CANCELLED
+spec_revision: 1
+spec_ref: null
+objective: 待填写
+non_goals: []
+dependencies: []
+required_skills:
+  - project-development-workflow
+context_refs: []
+scope:
+  allowed_paths: []
+  protected_paths:
+    - DSL.txt
+    - protocol/ws_schema.json
+    - CONTEXT.md
+    - AGENTS.md
+  allowed_actions: [] # 如 edit, test；commit/merge 须单独授权
+  constraints: []
+acceptance:
+  - id: AC-01
+    criterion: 待填写
+    method: 待填写
+verification:
+  commands:
+    - python tools/verify.py --profile all
+  independent_review_required: false
+  human_acceptance_required: true
+approval:
+  granted: false
+  by: null
+  at: null
+  source: null
+  spec_revision: null
+  scope_snapshot: null
+publication:
+  by: null
+  at: null
+execution:
+  owner: null
+  started_at: null
+  base_commit: null
+  branch: null
+  workspace: null
+  checkpoint: null
+blocker: null
+result:
+  summary: null
+  changed_paths: []
+  commit: null
+  diff_ref: null
+  evidence_ref: null
+  known_issues: []
+review:
+  by: null
+  independence: null # INDEPENDENT | SELF_REVIEW
+  verdict: null # PASS | FAIL
+  revision: null
+  evidence_ref: null
+closure:
+  accepted_by: null
+  accepted_at: null
+  accepted_revision: null
+  accepted_artifact: null
+  waivers: []
+  delivered_ref: null
+  closed_at: null
+history: [] # {from, to, by, at, reason, evidence_ref}

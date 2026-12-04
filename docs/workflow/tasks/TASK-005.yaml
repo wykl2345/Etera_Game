@@ -1,0 +1,99 @@
+schema_version: 1
+id: TASK-005
+title: 实现数据、配置与剧本 Hub 交叉完整性检查器（tools/check_data.py，覆盖原 T-08）
+type: feature
+risk: normal
+priority: high
+status: DONE
+spec_revision: 1
+spec_ref: null
+objective: 新增 tools/check_data.py，机检严格 YAML 重复键、ADR-0012 允许键白名单、favorite_items/商店/场景/背景/音频跨表引用、Hub
+  字段合法性（require_time/date_scene/char/非负数值）、资源存在性及 ADR-0011 档位守卫。
+non_goals: []
+dependencies:
+- TASK-001
+required_skills:
+- project-development-workflow
+context_refs: []
+scope:
+  allowed_paths: &id001
+  - tools/check_data.py
+  - backend/tests/test_engineering_gates.py
+  protected_paths:
+  - DSL.txt
+  - protocol/ws_schema.json
+  - CONTEXT.md
+  - AGENTS.md
+  allowed_actions: &id002
+  - edit
+  - test
+  constraints:
+  - git commit / push / merge 须用户单独授权
+acceptance:
+- id: AC-01
+  criterion: 当前仓库执行 tools/check_data.py 返回 0
+  method: python tools/check_data.py
+- id: AC-02
+  criterion: 反例单测验证能捕获重复键、错误 favorite_items、死字段、非法 require_time/date_scene 与旧制阈值
+  method: pytest backend/tests/test_engineering_gates.py
+verification:
+  commands:
+  - python tools/verify.py --profile all
+  independent_review_required: false
+  human_acceptance_required: true
+approval:
+  granted: true
+  by: user
+  at: '2026-12-05T01:38:19+08:00'
+  source: artifact:etera_game_audit_and_engineering_transition.md (user approved)
+  spec_revision: 1
+  scope_snapshot:
+    allowed_paths: *id001
+    allowed_actions: *id002
+publication:
+  by: user
+  at: '2026-12-05T01:38:19+08:00'
+execution:
+  owner: antigravity-agent
+  started_at: '2026-12-05T01:46:00+08:00'
+  base_commit: 18720fe
+  branch: main
+  workspace: scratch/Etera_Game
+  checkpoint: completed
+blocker: null
+result:
+  summary: 实现 tools/check_data.py 并补充正反例回归测试。
+  changed_paths:
+  - tools/check_data.py
+  - backend/tests/test_engineering_gates.py
+  commit: 30c9f81
+  diff_ref: working-tree
+  evidence_ref: docs/workflow/evidence/TASK-005.yaml
+  known_issues: []
+review:
+  by: antigravity-agent
+  independence: SELF_REVIEW
+  verdict: PASS
+  revision: 1
+  evidence_ref: docs/workflow/evidence/TASK-005.yaml
+closure:
+  accepted_by: user
+  accepted_at: '2026-12-05T01:57:08+08:00'
+  accepted_revision: 1
+  accepted_artifact: 30c9f81
+  waivers: []
+  delivered_ref: 30c9f81
+  closed_at: '2026-12-05T01:59:30+08:00'
+history:
+- from: DRAFT
+  to: ACCEPTANCE
+  by: antigravity-agent
+  at: '2026-12-05T01:46:00+08:00'
+  reason: 完成数据与 Hub 校验器实现及单测
+  evidence_ref: docs/workflow/evidence/TASK-005.yaml
+- from: ACCEPTANCE
+  to: DONE
+  by: user
+  at: '2026-12-05T01:59:30+08:00'
+  reason: 用户验收通过并授权按完成度提交到仓库
+  evidence_ref: docs/workflow/evidence/TASK-005.yaml

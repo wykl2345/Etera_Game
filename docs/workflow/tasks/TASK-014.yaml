@@ -1,0 +1,85 @@
+schema_version: 1
+id: TASK-014
+title: 补写同床醒来正式文案与魔理沙 companion.greetings（原 T-15）
+type: content
+risk: low
+priority: normal
+status: DRAFT
+spec_revision: 1
+spec_ref: null
+objective: 替换 morning.lua 中同寝叫醒的两行占位文案为正式剧情，并在魔理沙对话剧本补齐 companion.greetings 后清理 companion.yaml
+  占位条目。
+non_goals: []
+dependencies: []
+required_skills:
+- project-development-workflow
+- wenfeng-linmeng
+context_refs:
+- docs/adr/0013-companion-and-morning.md
+- docs/文本规范.md
+- Data/config/companion.yaml
+scope:
+  allowed_paths:
+  - Data/scenarios/characters/reimu/morning.lua
+  - Data/scenarios/characters/marisa/dialogue.lua
+  - Data/config/companion.yaml
+  - backend/tests/test_companion.py
+  protected_paths:
+  - DSL.txt
+  - protocol/ws_schema.json
+  - CONTEXT.md
+  - AGENTS.md
+  allowed_actions:
+  - edit
+  - test
+  constraints:
+  - git commit / push / merge 须用户单独授权
+acceptance:
+- id: AC-01
+  criterion: 全量门禁通过且用户审核文案通过
+  method: python tools/verify.py --profile all + 用户人工审核
+verification:
+  commands:
+  - python tools/verify.py --profile all
+  independent_review_required: false
+  human_acceptance_required: true
+approval:
+  granted: false
+  by: null
+  at: null
+  source: null
+  spec_revision: null
+  scope_snapshot: null
+publication:
+  by: null
+  at: null
+execution:
+  owner: null
+  started_at: null
+  base_commit: null
+  branch: null
+  workspace: null
+  checkpoint: null
+blocker: null
+result:
+  summary: null
+  changed_paths: []
+  commit: null
+  diff_ref: null
+  evidence_ref: null
+  known_issues: []
+review:
+  by: null
+  independence: null
+  verdict: null
+  revision: null
+  evidence_ref: null
+closure:
+  accepted_by: null
+  accepted_at: null
+  accepted_revision: null
+  accepted_artifact: null
+  waivers: []
+  delivered_ref: null
+  closed_at: null
+history: []

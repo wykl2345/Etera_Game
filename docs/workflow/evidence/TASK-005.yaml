@@ -1,0 +1,58 @@
+task_id: TASK-005
+spec_revision: 1
+artifact_ref: 18720fe+working-tree
+generated_at: '2026-12-04T18:00:20Z'
+profile: all
+checks:
+- acceptance_id: GATE-PYTEST
+  method: automated
+  command: python -m pytest -q
+  exit_code: 0
+  result: PASS
+  evidence_ref: null
+  notes: 275 passed in 35.89s
+- acceptance_id: GATE-TEXT
+  method: automated
+  command: python tools/check_text.py
+  exit_code: 0
+  result: PASS
+  evidence_ref: null
+  notes: 文本规范检查通过（22 个剧本）
+- acceptance_id: GATE-DATA
+  method: automated
+  command: python tools/check_data.py
+  exit_code: 0
+  result: PASS
+  evidence_ref: null
+  notes: 数据与剧本完整性检查通过（YAML / 跨表引用 / Hub / 资源 / ADR-0011/0012）
+- acceptance_id: GATE-DSL
+  method: automated
+  command: python tools/run_dsl_selftest.py
+  exit_code: 0
+  result: PASS
+  evidence_ref: null
+  notes: '结论: 全部通过'
+- acceptance_id: GATE-WORKFLOW
+  method: automated
+  command: python tools/check_workflow.py --check-board
+  exit_code: 0
+  result: PASS
+  evidence_ref: null
+  notes: 工单协议校验通过（16 个工单）
+- acceptance_id: GATE-FE-TSC
+  method: automated
+  command: cd frontend && npx vue-tsc --noEmit
+  exit_code: 0
+  result: PASS
+  evidence_ref: null
+  notes: null
+- acceptance_id: GATE-FE-TEST
+  method: automated
+  command: cd frontend && npm test
+  exit_code: 0
+  result: PASS
+  evidence_ref: null
+  notes: "\e[2m   Duration \e[22m 439ms\e[2m (import 54%, tests 33%, transform 11%,\
+    \ worker 3%)\e[22m"
+limitations:
+- 前端组件渲染与真实浏览器 E2E 仍需手工/独立浏览器验证（当前自动化覆盖 store 层与契约层）

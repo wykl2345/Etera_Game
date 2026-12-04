@@ -1,0 +1,133 @@
+schema_version: 1
+id: TASK-016
+title: 新对话 Agent 自举引导与 Windows 原生开发闭环（仓库内置 Skill / resume.py / dev.ps1）
+type: feature
+risk: normal
+priority: high
+status: DONE
+spec_revision: 1
+spec_ref: null
+objective: 让任意新会话 Agent 无需人工背景注入即可按工程驱动流程冷启动协作，并将主开发环境切换为 Windows 原生（不再依赖 WSL）。
+non_goals:
+- 不修改现有游戏核心业务逻辑
+- 不删除 dev.sh/stop.sh（保留 Linux/WSL 兼容）
+dependencies:
+- TASK-003
+- TASK-007
+required_skills:
+- project-development-workflow
+context_refs:
+- AGENTS.md
+- docs/workflow/protocol.md
+- README.md
+scope:
+  allowed_paths:
+  - .agents/skills/project-development-workflow/**
+  - .agents/skills/etera-story-writer/**
+  - AGENTS.md
+  - README.md
+  - tools/README.md
+  - tools/resume.py
+  - dev.ps1
+  - stop.ps1
+  - backend/tests/test_engineering_gates.py
+  protected_paths:
+  - DSL.txt
+  - protocol/ws_schema.json
+  - CONTEXT.md
+  allowed_actions:
+  - edit
+  - test
+  - commit
+  - push
+  constraints:
+  - 保持工具与测试 Windows/Linux 双平台通过
+acceptance:
+- id: AC-01
+  criterion: .agents/skills/ 内置 project-development-workflow 与 etera-story-writer
+    可被自动发现
+  method: 目录结构与 SKILL.md 校验
+- id: AC-02
+  criterion: python tools/resume.py 正常输出冷恢复简报与单工单接力摘要并通过单测
+  method: pytest backend/tests/test_engineering_gates.py -k resume
+- id: AC-03
+  criterion: 提供 Windows 原生 dev.ps1 / stop.ps1 并更新 AGENTS.md / README.md
+  method: python tools/verify.py --profile all
+verification:
+  commands:
+  - python tools/resume.py
+  - python tools/verify.py --profile all
+  independent_review_required: false
+  human_acceptance_required: true
+approval:
+  granted: true
+  by: user
+  at: '2026-12-05T01:57:08+08:00'
+  source: 'user chat approval (2026-12-05T01:57:08+08:00: Windows 主目录 + 新对话 Agent
+    自举 + 按完成度提交)'
+  spec_revision: 1
+  scope_snapshot:
+    allowed_paths:
+    - .agents/skills/project-development-workflow/**
+    - .agents/skills/etera-story-writer/**
+    - AGENTS.md
+    - README.md
+    - tools/README.md
+    - tools/resume.py
+    - dev.ps1
+    - stop.ps1
+    - backend/tests/test_engineering_gates.py
+    allowed_actions:
+    - edit
+    - test
+    - commit
+    - push
+publication:
+  by: user
+  at: '2026-12-05T01:57:08+08:00'
+execution:
+  owner: antigravity-agent
+  started_at: '2026-12-05T01:59:30+08:00'
+  base_commit: 18720fe
+  branch: main
+  workspace: scratch/Etera_Game
+  checkpoint: completed
+blocker: null
+result:
+  summary: 新增 .agents/skills/ 双 Skill、tools/resume.py 冷恢复工具、dev.ps1/stop.ps1，并将 AGENTS.md/README.md
+    切换为 Windows 原生优先。
+  changed_paths:
+  - .agents/skills/project-development-workflow/**
+  - .agents/skills/etera-story-writer/**
+  - AGENTS.md
+  - README.md
+  - tools/README.md
+  - tools/resume.py
+  - dev.ps1
+  - stop.ps1
+  - backend/tests/test_engineering_gates.py
+  commit: workflow-commit
+  diff_ref: working-tree
+  evidence_ref: docs/workflow/evidence/TASK-016.yaml
+  known_issues: []
+review:
+  by: antigravity-agent
+  independence: SELF_REVIEW
+  verdict: PASS
+  revision: 1
+  evidence_ref: docs/workflow/evidence/TASK-016.yaml
+closure:
+  accepted_by: user
+  accepted_at: '2026-12-05T01:57:08+08:00'
+  accepted_revision: 1
+  accepted_artifact: workflow-commit
+  waivers: []
+  delivered_ref: workflow-commit
+  closed_at: '2026-12-05T01:59:30+08:00'
+history:
+- from: DRAFT
+  to: DONE
+  by: antigravity-agent
+  at: '2026-12-05T01:59:30+08:00'
+  reason: 按用户明确授权实施、全量验证通过并准备按完成度提交
+  evidence_ref: docs/workflow/evidence/TASK-016.yaml

@@ -1,0 +1,102 @@
+schema_version: 1
+id: TASK-007
+title: 实现统一门禁脚本 tools/verify.py 与 GitHub Actions CI
+type: feature
+risk: normal
+priority: high
+status: DONE
+spec_revision: 1
+spec_ref: null
+objective: 新增 tools/verify.py 支持按 profile 一键跑通全量门禁并自动生成 docs/workflow/evidence/<TASK_ID>.yaml；新增
+  .github/workflows/ci.yml 在 push/PR 时强制执行。
+non_goals: []
+dependencies:
+- TASK-003
+- TASK-005
+- TASK-006
+required_skills:
+- project-development-workflow
+context_refs: []
+scope:
+  allowed_paths: &id001
+  - tools/verify.py
+  - .github/workflows/ci.yml
+  - docs/workflow/evidence/*.yaml
+  protected_paths:
+  - DSL.txt
+  - protocol/ws_schema.json
+  - CONTEXT.md
+  - AGENTS.md
+  allowed_actions: &id002
+  - edit
+  - test
+  constraints:
+  - git commit / push / merge 须用户单独授权
+acceptance:
+- id: AC-01
+  criterion: python tools/verify.py --profile all 全绿退出码 0
+  method: python tools/verify.py --profile all
+- id: AC-02
+  criterion: --emit-evidence 产出符合 protocol.md 结构的真实证据 YAML
+  method: 检查 docs/workflow/evidence/*.yaml
+verification:
+  commands:
+  - python tools/verify.py --profile all
+  independent_review_required: false
+  human_acceptance_required: true
+approval:
+  granted: true
+  by: user
+  at: '2026-12-05T01:38:19+08:00'
+  source: artifact:etera_game_audit_and_engineering_transition.md (user approved)
+  spec_revision: 1
+  scope_snapshot:
+    allowed_paths: *id001
+    allowed_actions: *id002
+publication:
+  by: user
+  at: '2026-12-05T01:38:19+08:00'
+execution:
+  owner: antigravity-agent
+  started_at: '2026-12-05T01:46:00+08:00'
+  base_commit: 18720fe
+  branch: main
+  workspace: scratch/Etera_Game
+  checkpoint: completed
+blocker: null
+result:
+  summary: 实现 tools/verify.py 与 .github/workflows/ci.yml 并实跑生成验收证据。
+  changed_paths:
+  - tools/verify.py
+  - .github/workflows/ci.yml
+  commit: 30c9f81
+  diff_ref: working-tree
+  evidence_ref: docs/workflow/evidence/TASK-007.yaml
+  known_issues: []
+review:
+  by: antigravity-agent
+  independence: SELF_REVIEW
+  verdict: PASS
+  revision: 1
+  evidence_ref: docs/workflow/evidence/TASK-007.yaml
+closure:
+  accepted_by: user
+  accepted_at: '2026-12-05T01:57:08+08:00'
+  accepted_revision: 1
+  accepted_artifact: 30c9f81
+  waivers: []
+  delivered_ref: 30c9f81
+  closed_at: '2026-12-05T01:59:30+08:00'
+history:
+- from: DRAFT
+  to: ACCEPTANCE
+  by: antigravity-agent
+  at: '2026-12-05T01:46:00+08:00'
+  reason: 完成统一验证脚本与 CI 配置
+  evidence_ref: docs/workflow/evidence/TASK-007.yaml
+- from: ACCEPTANCE
+  to: DONE
+  by: user
+  at: '2026-12-05T01:59:30+08:00'
+  reason: 用户验收通过并授权按完成度提交到仓库
+  evidence_ref: docs/workflow/evidence/TASK-007.yaml

@@ -2,15 +2,18 @@
 
 Emuera/ERA 风格叙事文字冒险游戏引擎，前后端分离架构。
 
-- **后端**: Python 3.12 + asyncio（Lua 沙箱 + 事件总线 + 状态管理）
+- **后端**: Python 3.11+ + asyncio（Lua 沙箱 + 事件总线 + 状态管理）
 - **前端**: Vue 3 + Vite + TypeScript（浏览器渲染）
-- **通信**: WebSocket (JSON)，55 个 Lua 指令为 Mod 契约（DSL.txt）
-- **开发环境**: WSL Ubuntu-24.04，项目位于 `~/projects/EE1`（以 WSL 内为准）
+- **通信**: WebSocket (JSON)，55 个 Lua 指令为 Mod 契约（DSL.txt），前后端消息与共享常量唯一事实来源为 `protocol/ws_schema.json`
+- **开发环境**: **Windows 原生优先**（直接运行 `.\dev.ps1` / `python` / `npm`，避免 WSL 跨系统性能损耗；Linux/WSL 仍兼容 `dev.sh`）
 
 ## 文档体系（agent 开发的事实来源）
 
 | 文档 | 内容 |
 |---|---|
+| `AGENTS.md` | ★ **工程驱动唯一入口**：行动模式、验证命令、保护路径、事实来源表、Skill 索引 |
+| `protocol/ws_schema.json` | ★ **前后端唯一协议契约（NFR-3）**：WS 消息清单 + 共享数值常量 |
+| `docs/workflow/` | ★ **权威工单与验收证据**：`tasks/*.yaml`、`evidence/*.yaml`、自动派生 `board.md` |
 | `CONTEXT.md` | 领域词汇表（Event/Scenario/Scene、叙事/系统界面等统一语言） |
 | `docs/architecture.md` | 架构设计 + WS 通信协议（requestId 机制、asyncio 调度） |
 | `docs/requirements.md` | ★ 正式 PRD：Phase 1-4 需求条目 + 验收标准（开发按此逐条实现） |
@@ -27,33 +30,40 @@ Emuera/ERA 风格叙事文字冒险游戏引擎，前后端分离架构。
 | `docs/美术素材待办.md` | ★ 图片素材待办/验收/归档表（唯一状态表） |
 | `docs/音频规范.md` | ★ BGM/音效规格与循环规则 + `tools/bgm.py` 体检/预处理流程 |
 | `docs/planning/` | 阶段性设计共识 + UI 空壳 Bug 研究 + **2026-11-12 下一步开发方向**（当前路线图）+ **2026-11-14 引擎一致性审计**（引擎侧交接表：改了什么/待办池/协作约定） |
-| `docs/planning/开发流程.md` | ★ **并行对话协作规则**：角色分工、任务生命周期、验收闸门、文件所有权、归档约定 |
-| `docs/planning/任务板.md` | ★ **当前任务板**（谁在做、做到哪、已归档提交号）——开工前先看这里 |
-| `docs/adr/` | 决策记录 0001-0012（0012 = 配置事实来源边界） |
+| `docs/planning/开发流程.md` | 历史并行协作规则（现由根目录 `AGENTS.md` + `docs/workflow/protocol.md` 接管） |
+| `docs/planning/任务板.md` | 历史手工任务板（已由 `docs/workflow/tasks/*.yaml` + `docs/workflow/board.md` 取代） |
+| `docs/adr/` | 决策记录 0001-0013（0012 = 配置事实来源边界，0013 = 同行者与约会入口） |
 | `DSL.txt` | Mod 契约：55 个 Lua 指令（协议基准，不得变更语义） |
 | `docs/archive/v1/` | v1 文档归档（含 UI 模式栈 PRD；完整源码见 git tag `pre-web-refactor`） |
 
 > 规则：开发长任务以文档驱动——先读 `requirements.md` 对应条目，再实现；新决策写入 `docs/adr/`，新术语写入 `CONTEXT.md`，新坑位写入 `references.md`。
 > 写剧情文本：先读 `docs/文本规范.md` + `docs/灵梦线剧本创作包.md`，交稿后跑 `python tools/check_text.py`。
 
-## 环境速查
+## 环境速查（Windows 原生为主）
 
-```bash
-# 项目位置（WSL）
-cd ~/projects/EE1
+```powershell
+# 新会话冷恢复（只读查看项目与工单状态）
+python tools/resume.py
 
-# 后端（Python 3.12 + .venv）
-python3 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt
-.venv/bin/python -m pytest          # 测试
-.venv/bin/python tools/check_text.py   # 文本规范检查（写剧本后必跑）
+# 一键启动 / 停止前后端开发服务（Windows 原生）
+.\dev.ps1
+.\stop.ps1
 
-# 前端（Node ≥24，已装于 ~/.local）
-cd frontend && npm install && npm run dev   # Phase 2 后可用
-cd frontend && npm test                     # store 状态机回归（Vitest）
+# 安装依赖
+pip install -r backend/requirements.txt
+cd frontend; npm ci
+
+# 工程门禁（推荐每次交付必跑）
+python tools/verify.py --profile all             # 一键全量工程门禁
+python -m pytest -q                              # 后端测试
+python tools/check_text.py                       # 文本规范检查（写剧本后必跑）
+python tools/check_data.py                       # 数据/配置/Hub 交叉完整性检查
+python tools/check_workflow.py --check-board     # 工单协议与看板一致性
+cd frontend; npx vue-tsc --noEmit; npm test      # 前端类型与 store 回归（Vitest）
 
 # 美术/音频生成物取回（ChatGPT 会话 → incoming/gpt-raw/ → resources/）
-.venv/bin/python tools/gpt_fetch.py list
-.venv/bin/python tools/gpt_fetch.py get last --images
+python tools/gpt_fetch.py list
+python tools/gpt_fetch.py get last --images
 
 # 端口被占用时的开发覆盖（后端换到 8767/8768 后）：
 # http://127.0.0.1:5173/?wsPort=8767&assetPort=8768

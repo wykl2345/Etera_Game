@@ -1,0 +1,80 @@
+schema_version: 1
+id: TASK-015
+title: 可选 UI 美术素材：ui/heart.png 与 ui/frame_char.png（原 T-09）
+type: content
+risk: low
+priority: low
+status: DRAFT
+spec_revision: 1
+spec_ref: null
+objective: 按 docs/美术素材待办.md §二 规格产出并归档 ui/heart.png 与 ui/frame_char.png（当前 UI 未引用，不阻塞主线）。
+non_goals: []
+dependencies: []
+required_skills:
+- project-development-workflow
+context_refs:
+- docs/美术素材待办.md
+- docs/美术资源规范.md
+scope:
+  allowed_paths:
+  - resources/images/ui/**
+  - docs/美术素材待办.md
+  protected_paths:
+  - DSL.txt
+  - protocol/ws_schema.json
+  - CONTEXT.md
+  - AGENTS.md
+  allowed_actions:
+  - edit
+  - test
+  constraints:
+  - git commit / push / merge 须用户单独授权
+acceptance:
+- id: AC-01
+  criterion: 符合 §3.1 尺寸与透明通道标准
+  method: 尺寸/通道检查 + 人工验收
+verification:
+  commands:
+  - python tools/verify.py --profile all
+  independent_review_required: false
+  human_acceptance_required: true
+approval:
+  granted: false
+  by: null
+  at: null
+  source: null
+  spec_revision: null
+  scope_snapshot: null
+publication:
+  by: null
+  at: null
+execution:
+  owner: null
+  started_at: null
+  base_commit: null
+  branch: null
+  workspace: null
+  checkpoint: null
+blocker: null
+result:
+  summary: null
+  changed_paths: []
+  commit: null
+  diff_ref: null
+  evidence_ref: null
+  known_issues: []
+review:
+  by: null
+  independence: null
+  verdict: null
+  revision: null
+  evidence_ref: null
+closure:
+  accepted_by: null
+  accepted_at: null
+  accepted_revision: null
+  accepted_artifact: null
+  waivers: []
+  delivered_ref: null
+  closed_at: null
+history: []

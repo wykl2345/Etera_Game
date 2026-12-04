@@ -1,0 +1,100 @@
+schema_version: 1
+id: TASK-002
+title: 人工审核已交付文本（原任务板 R-01~R-04）
+type: content
+risk: normal
+priority: high
+status: ACCEPTANCE
+spec_revision: 1
+spec_ref: null
+objective: 用户对 5 篇日常小事件（daily_tea/saisen/leaves/past/sick）、5 篇约会目的地开篇改写、同寝叫醒文案、同行者
+  6 句台词进行人物声音、剧情合理性与选项分寸的人工审核。
+non_goals: []
+dependencies: []
+required_skills:
+- project-development-workflow
+- wenfeng-linmeng
+context_refs:
+- docs/文本规范.md
+- docs/灵梦线剧本创作包.md
+- docs/约会场景设计.md
+scope:
+  allowed_paths: &id001
+  - Data/scenarios/characters/reimu/*.lua
+  protected_paths:
+  - DSL.txt
+  - protocol/ws_schema.json
+  - CONTEXT.md
+  - AGENTS.md
+  allowed_actions: &id002
+  - review
+  - accept
+  constraints:
+  - git commit / push / merge 须用户单独授权
+acceptance:
+- id: AC-01
+  criterion: R-01：5 篇日常小事件通过人物声音与选项审核
+  method: 用户人工审核
+- id: AC-02
+  criterion: R-02：5 篇约会目的地开篇通过审核
+  method: 用户人工审核
+- id: AC-03
+  criterion: R-03：morning.lua 同寝分支确认是否保留占位或排期扩写
+  method: 用户人工审核
+- id: AC-04
+  criterion: R-04：同行者 6 句台词符合灵梦声音
+  method: 用户人工审核
+verification:
+  commands:
+  - python tools/check_text.py
+  - python tools/check_data.py
+  independent_review_required: false
+  human_acceptance_required: true
+approval:
+  granted: true
+  by: user
+  at: '2026-11-14T00:00:00+08:00'
+  source: git:3379285 (migrated from docs/planning/任务板.md R-01~R-04)
+  spec_revision: 1
+  scope_snapshot:
+    allowed_paths: *id001
+    allowed_actions: *id002
+publication:
+  by: user
+  at: '2026-11-14T00:00:00+08:00'
+execution:
+  owner: user
+  started_at: '2026-12-05T01:46:00+08:00'
+  base_commit: 18720fe
+  branch: main
+  workspace: scratch/Etera_Game
+  checkpoint: awaiting_human_acceptance
+blocker: null
+result:
+  summary: 机检已全部通过（提交 3379285，且 TASK-001 已同步对齐 1→2 档阈值），等待用户最终人工审核拍板。
+  changed_paths: []
+  commit: null
+  diff_ref: null
+  evidence_ref: null
+  known_issues: []
+review:
+  by: null
+  independence: null
+  verdict: null
+  revision: null
+  evidence_ref: null
+closure:
+  accepted_by: null
+  accepted_at: null
+  accepted_revision: null
+  accepted_artifact: null
+  waivers: []
+  delivered_ref: null
+  closed_at: null
+history:
+- from: REVIEW
+  to: ACCEPTANCE
+  by: antigravity-agent
+  at: '2026-12-05T01:46:00+08:00'
+  reason: 从旧任务板 R-01~R-04 迁移至权威 YAML 工单
+  evidence_ref: null

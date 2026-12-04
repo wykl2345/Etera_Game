@@ -8,9 +8,11 @@
 
 Etera_Game 前后端分离重构：Python 引擎核心（Lua 沙箱 + 事件总线 + 状态 + 存档）经 WebSocket 对接 Vue 3 前端（浏览器渲染）。Emuera/ERA 风格叙事文字冒险游戏。
 
+> 注：本文档仅记录里程碑快照与历史踩坑；**实时测试数字以 `python tools/verify.py --profile all` 与 `docs/workflow/evidence/` 为准，待办与任务状态唯一来源为 `docs/workflow/tasks/*.yaml`（只读视图 `docs/workflow/board.md`）**。
+
 ```
 ✅ Phase 1 后端引擎     ✅ Phase 2 最小前端     ✅ Phase 3 存档/状态栏     ✅ Phase 4 打磨/小游戏
-✅ 后端 233 测试全绿    ✅ 前端 type-check + build    ✅ 联调验收（dev.sh 一键启动）
+✅ 后端测试全绿（见 verify.py）  ✅ 前端 type-check + vitest + build  ✅ 联调验收（dev.sh 一键启动）
 ```
 
 ## 二、完成度评估
@@ -18,7 +20,7 @@ Etera_Game 前后端分离重构：Python 引擎核心（Lua 沙箱 + 事件总�
 | 模块 | 完成度 | 说明 |
 |---|---|---|
 | 后端引擎核心 | **97%** | 两级场景（区域→地点）+ 数据驱动物品/商店目录， Lua 沙箱（lupa54 + 安全限制 + Mock 降级）、55 指令 API 白名单、线程池调度器（Future 挂起/恢复）、事件总线（支持剧本声明 priority）、分层状态（core 保护）、剧本加载、GameContext 序列化、全局配置读取（`engine/settings.py`，仅新游戏初始状态，ADR-0012） |
-| 后端存档系统 | **94%** | 版本化 JSON（2.0.0）+ 迁移链（1.0→2.0）+ 原子写入 + 备份 + 20 槽 + 快速存档 + **对话快照**（读档还原文本/背景/立绘）；断线恢复未做（记录意图） |
+| 后端存档系统 | **94%** | 版本化 JSON（2.1.0）+ 迁移链（1.0→2.1.0）+ 原子写入 + 备份 + 20 槽 + 快速存档 + **对话快照**（读档还原文本/背景/立绘）；断线恢复见 `TASK-011` |
 | WS 网关/协议 | **94%** | 场景移动（`game.move`）/ 睡觉（`game.sleep`）/ 行动成本判定， 单连接单会话、queue 串行发送、requestId 机制、status.sync 推送、存档/小游戏消息、`game.emit_event`（前端主动触发剧本）、**移动/回家时立即推 `ui.background_set`**、存读档一致性校验（对话中拒绝存读档）；无断线重连 |
 | 前端叙事界面 | **93%** | 全屏 CG 特写（ui.cg）、行间停顿节奏控制， 文本流（逐字打印 + 段落点击推进 + 快进）、选项、真实立绘/背景（**靠右半身、裁大腿以下**）、**文本/视觉指令时序队列**、输入、小游戏覆盖层触发 |
 | 前端系统界面 | **92%** | **Hub 行动枢纽**（角色卡片 + 剧本注册的行动按钮 + 数值条件锁定）、主菜单、状态栏、存档界面（**覆盖已有槽位需确认**）、设置面板（localStorage）；**UI 状态机**（根界面 + Overlay Host + panel + 空壳防护，ADR-0008/0009）；后端断线显示恢复遮罩 |
@@ -157,7 +159,7 @@ Etera_Game 前后端分离重构：Python 引擎核心（Lua 沙箱 + 事件总�
 |---|---|---|
 | "37 指令"是笔误 | 实测 40（后加 minigame.start 变 41，再追加道具/场景指令后**现为 55**） | 文档全量修正（README/requirements/CONTEXT/architecture/api_bridge 统一为 55），DSL.txt 一直是权威 |
 | 多剧本干扰测试 | minigame_demo 无条件触发，卡住 coffee 测试的脚本线程 | 测试里显式设置 flag 阻止干扰剧本 |
-| 自检剧本放进 `Data/scenarios` | 后端测试从 14s 变成超时（>2 分钟不结束） | 自检剧本含阻塞 `ask_choice`，且测试直接用真实剧本目录；改放 `tools/scenarios/`，用独立 `scripts_dir` 驱动 |
+| 自检剧本无条件挂 `on_game_start` 干扰测试 | 后端测试从 14s 变成超时（>2 分钟不结束） | 改挂自定义事件 `custom:run_selftest` 留在 `Data/scenarios/system/dsl_selftest.lua`，由 `tools/run_dsl_selftest.py` 或 Hub 自检按钮显式触发 |
 | e2e 脚本端口漂移 | 测试用 8799，dev.sh 用 8765 | 统一 8765（dev.sh 默认端口） |
 | PowerShell heredoc 转义 | `cat <<'EOF'` 传参被 PowerShell 吃掉 | write_file（Windows 侧）+ cp 同步 WSL |
 | 本地 ComfyUI 出图质量不足 | RTX 3050 Ti 4GB 只能稳定出 624×912 / 768×432；人物一致性靠 seed 漂移，CG 构图崩 | 改用 ChatGPT Plus + 角色设定图参考；提示词包 `docs/美术提示词.md`；本地脚本归档（ADR-0007） |
@@ -186,33 +188,8 @@ git show pre-web-refactor:tests/test_event_bus.py
 
 ## 五、当前已知未完成 / 待办
 
-- **内容**：19 个 Lua 剧本（灵梦线完整 4 段 + 5 篇约会 + 90 话题，魔理沙仅基础互动）；**好感经济已重做**（无上下限 / 阶段 350 一段 / 送礼每日 75，ADR-0011）、图片素材 16/16 已重制、音频仅 1 首（神社/全图默认，其余待补）；1→2 与 2→3 档已由约会场景覆盖一部分，仍缺日常小事件
-- **存档断线恢复**：记录意图未实现（体验优化，`docs/requirements.md` §5.6）
-- **对话中途存档**：当前禁止（Lua 栈无法序列化），只能在事件边界存；已实现对话快照（`dialogue` 段）让读档还原画面，见 `docs/architecture.md` §4.6
-- ~~日常事件在真实游玩中无法触发~~：已补工具条「下一天」按钮（`game.day_advance`），
-  并新增每日早晨问候剧本；door 见 `docs/architecture.md`
-- **前端自动化测试**：store 层 27 项（`cd frontend && npm test`）；组件/E2E 仍以 `e2e-check.mjs` 手工联调为主
-- **小游戏**：仅 1 个原型；肉鸽（杀戮尖塔式）未开始
-- **P4 未做**：Overlay Host 已支持小游戏，但还没有非小游戏模块 + 独立最小 Mod 复用同一份契约
-- **设置面板**：音频音量已接（WebAudio），但无真实素材验证
-- **性能预留**：小游戏 Canvas 独立层已验证（ADR-0005），大规模场景未压测
+> **已迁移**：为避免与权威工单双写产生漂移，所有活跃待办、待审核文本与排期统一收口至 `docs/workflow/tasks/TASK-*.yaml`（只读看板见 `docs/workflow/board.md`）。
 
 ## 六、下一步建议
 
-> 协作规则见 `docs/planning/开发流程.md`，当前任务与 owner 见 `docs/planning/任务板.md`。
-
-> 详细的下一步方向（A 文本填充 / B 可玩性闭环 / C 工程质量 + 待拍板事项）见
-> `docs/planning/2026-11-12-下一步开发方向.md`；引擎侧待办池见
-> `docs/planning/2026-11-14-引擎一致性审计.md` 第三节（T1 after_days / T2 断线恢复 /
-> T3 属性默认值合并 / T4 系统动作事件 / T5 check_text 校验 Hub 字段）。
-
-1. **文本填充（当前主线）**：先回修存量（已完成）→ 再按好感档位逐档写新事件，**每档 2 个**：
-   - 1→2（好感 10~29）：一起喝茶、赛钱箱、扫落叶前传
-   - 2→3（30~59）：灵梦的过去、神社的冷清、第一次被依赖
-   - 3→4（60~79）：庙会/雨夜、确认关系后的不安
-   - 4 之后（soulmate）：伴侣日常、季节事件
-   每篇：读 `文本规范.md` + `灵梦线剧本创作包.md` → 3 个提案 → 一篇完整 Lua → `tools/check_text.py`
-2. **魔理沙线扩写**：本轮只做合规回修，扩写前需先补一份魔理沙创作包（阶段线/条件/Hub 按钮）
-3. **音频素材**：`resources/audio/` 全空，需按场景/事件配乐清单补齐
-4. **P4 架构验证**：注册一个非小游戏 Overlay 模块 + 独立最小 Mod，复用 `input/complete/cancel` 契约
-5. **打磨**：文字特效（震动/渐变）、音频素材接入验证、断线恢复评估
+> 协作规则见根目录 `AGENTS.md` 与 `docs/workflow/protocol.md`；当前任务、依赖与验收证据见 `docs/workflow/board.md`。

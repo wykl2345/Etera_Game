@@ -92,14 +92,14 @@ v1 是 Python + PySide6 桌面应用。**引擎核心（Lua 沙箱、事件总�
 
 ### 4.4 完整映射
 
-55 个 Lua API → WS 消息的完整对照表以 `DSL.txt` 为准，此处列典型映射：
+55 个 Lua API → WS 消息的完整对照表以 `DSL.txt` 为准，**完整 WS 消息类型与共享常量唯一事实来源为 `protocol/ws_schema.json`**（NFR-3），此处列典型映射：
 
 | Lua API (DSL.txt) | 方向 | WS 消息 |
 |---|---|---|
 | `ui.text` / `ui.clear` | → | `ui.text` / `ui.clear` |
-| `ui.show_image` / `hide_image` | → | `image.show` / `image.hide`（附 URL） |
-| `ui.show_character` / `hide_character` | → | `character.show` / `character.hide` |
-| `ui.play_music` / `play_sound` | → | `audio.play`（浏览器 WebAudio） |
+| `ui.show_image` / `hide_image` | → | `ui.image_show` / `ui.image_hide`（附 URL） |
+| `ui.show_character` / `hide_character` | → | `ui.character_show` / `ui.character_hide` |
+| `ui.play_music` / `stop_music` / `play_sound` / `stop_sound` | → | `audio.music_play` / `audio.music_stop` / `audio.sound_play` / `audio.sound_stop` |
 | `ui.ask_choice` | 请求-响应 | `ui.ask_choice` ↔ `choice.made` |
 | `ui.ask_input` | 请求-响应 | `ui.ask_input` ↔ `input.submit` |
 | `minigame.start` | 请求-响应 | `minigame.start` ↔ `minigame.result`（结果回传 Lua） |
@@ -288,8 +288,8 @@ hub = { char = "reimu", label = "一起修行",
   "dates": [
     { "event": "story:reimu_date_market", "label": "带她赶庙会", "char": "reimu",
       "order": 34, "available": true, "reason": null, "stamina_cost": 5,
-      "daily_limit": 0, "used_today": null, "date_scene": "hakurei_shrine",
-      "with_companion": true, "scene": "hakurei_shrine" }
+      "daily_limit": 0, "used_today": null, "date_scene": "market",
+      "with_companion": true, "scene": "market" }
   ],
   "companion": { "char_id": "reimu", "name": "博丽灵梦", "relation": 800,
                  "location": "hakurei_shrine", "has_greetings": true },
@@ -375,8 +375,8 @@ def resolve_wait(self, request_id: str, choice_index=None) -> bool:
 | `event_bus.py` | **复用** | 纯逻辑，零 GUI 依赖 |
 | `game_context.py` | **复用** | 分层命名空间状态，序列化不变 |
 | `save_manager.py` | **复用** | 版本化 JSON + 迁移链，存档在服务端 `saves/` |
-| `sandbox.py` / `api_bridge.py` | **改造** | 阻塞 API 改 async，白名单指令集不变（现 55） |
-| `script_runner.py` | **重写** | 嵌套 QEventLoop → asyncio 协程 |
+| `sandbox.py` / `api_bridge.py` | **改造** | 阻塞 API 改线程 Future 挂起/恢复，白名单指令集不变（现 55） |
+| `script_runner.py` | **重写** | 嵌套 QEventLoop → 线程池 + `concurrent.futures.Future` 调度 |
 | `settings.py` | **新增** | 读 `Data/config/game_settings.yaml` 的 `game.start_*`（新游戏初始状态）；其余 YAML 字段不读 —— 见 ADR-0012 |
 | `companion.py` | **新增** | 同行者门槛常量 + 打招呼台词库（剧本优先、配置兜底）—— 见 ADR-0013 |
 | `resource_manager.py` | **改造** | 文件路径 → HTTP 静态资源 URL |
@@ -384,7 +384,7 @@ def resolve_wait(self, request_id: str, choice_index=None) -> bool:
 
 ### 5.3 会话模型
 
-- 1 个 WS 连接 = 1 个游戏会话；断线重连可恢复（会话按 client_id 暂存）
+- 当前实现：1 个 WS 连接 = 1 个独立引擎会话，断线即释放（与 §5.1 一致）；断线重连恢复已登记为独立工单 `docs/workflow/tasks/TASK-011.yaml`
 - 存档仍在服务端（多端同步的天然基础）
 
 ---

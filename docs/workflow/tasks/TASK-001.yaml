@@ -1,0 +1,124 @@
+schema_version: 1
+id: TASK-001
+title: 修复审计确认的数据、数值与跨平台缺陷（M1/M2/M3/M5/M6）
+type: bug
+risk: normal
+priority: high
+status: DONE
+spec_revision: 1
+spec_ref: null
+objective: 修复 marisa.yaml 喜好物品 ID、好感 -150 边界、scenes.yaml 重复键、角色 YAML 死字段、daily_tea/saisen/leaves
+  沿用旧制问题，并修复 loader.py 与 gpt_fetch.py 在 Windows 路径下的测试失败。
+non_goals:
+- 不重写 ws_gateway.py 整体结构
+- 不修改 story_01~04 主线剧情与阈值
+dependencies: []
+required_skills:
+- project-development-workflow
+context_refs:
+- docs/adr/0011-relationship-economy.md
+- docs/adr/0012-config-authority.md
+scope:
+  allowed_paths: &id001
+  - Data/characters/marisa.yaml
+  - Data/characters/reimu.yaml
+  - Data/config/scenes.yaml
+  - Data/scenarios/characters/reimu/daily_tea.lua
+  - Data/scenarios/characters/reimu/daily_saisen.lua
+  - Data/scenarios/characters/reimu/daily_leaves.lua
+  - backend/ws_gateway.py
+  - backend/engine/loader.py
+  - tools/gpt_fetch.py
+  - backend/tests/test_ws_gateway.py
+  protected_paths:
+  - DSL.txt
+  - protocol/ws_schema.json
+  - CONTEXT.md
+  - AGENTS.md
+  allowed_actions: &id002
+  - edit
+  - test
+  constraints:
+  - git commit / push / merge 须用户单独授权
+acceptance:
+- id: AC-01
+  criterion: 魔理沙收 glowing_mushroom 正确触发 favorite_items ×1.5 并有单测
+  method: pytest backend/tests/test_ws_gateway.py -k marisa_favorite
+- id: AC-02
+  criterion: 好感 -150 处前后端一致判为 distant，-151 判为 hostile
+  method: pytest + vitest
+- id: AC-03
+  criterion: scenes.yaml 无重复顶级键，角色 YAML 无死字段 events
+  method: python tools/check_data.py
+- id: AC-04
+  criterion: daily_tea/saisen/leaves 升至 ADR-0011 1→2 档（380/450/550 + story_01_done）
+  method: python tools/check_text.py && python tools/check_data.py
+verification:
+  commands:
+  - python tools/verify.py --profile all
+  independent_review_required: false
+  human_acceptance_required: true
+approval:
+  granted: true
+  by: user
+  at: '2026-12-05T01:38:19+08:00'
+  source: artifact:etera_game_audit_and_engineering_transition.md (user approved)
+  spec_revision: 1
+  scope_snapshot:
+    allowed_paths: *id001
+    allowed_actions: *id002
+publication:
+  by: user
+  at: '2026-12-05T01:38:19+08:00'
+execution:
+  owner: antigravity-agent
+  started_at: '2026-12-05T01:46:00+08:00'
+  base_commit: 18720fe
+  branch: main
+  workspace: scratch/Etera_Game
+  checkpoint: completed
+blocker: null
+result:
+  summary: 修复 M1/M2/M3/M5/M6 与 2 项 Windows 路径兼容缺陷并补充回归测试，待用户验收与授权提交。
+  changed_paths:
+  - Data/characters/marisa.yaml
+  - Data/characters/reimu.yaml
+  - Data/config/scenes.yaml
+  - Data/scenarios/characters/reimu/daily_tea.lua
+  - Data/scenarios/characters/reimu/daily_saisen.lua
+  - Data/scenarios/characters/reimu/daily_leaves.lua
+  - backend/ws_gateway.py
+  - backend/engine/loader.py
+  - tools/gpt_fetch.py
+  - backend/tests/test_ws_gateway.py
+  commit: 22e20c0
+  diff_ref: working-tree
+  evidence_ref: docs/workflow/evidence/TASK-001.yaml
+  known_issues: []
+review:
+  by: antigravity-agent
+  independence: SELF_REVIEW
+  verdict: PASS
+  revision: 1
+  evidence_ref: docs/workflow/evidence/TASK-001.yaml
+closure:
+  accepted_by: user
+  accepted_at: '2026-12-05T01:57:08+08:00'
+  accepted_revision: 1
+  accepted_artifact: 22e20c0
+  waivers: []
+  delivered_ref: 22e20c0
+  closed_at: '2026-12-05T01:59:30+08:00'
+history:
+- from: DRAFT
+  to: ACCEPTANCE
+  by: antigravity-agent
+  at: '2026-12-05T01:46:00+08:00'
+  reason: 按用户批准的转型蓝图完成实施与自检，等待人工验收
+  evidence_ref: docs/workflow/evidence/TASK-001.yaml
+- from: ACCEPTANCE
+  to: DONE
+  by: user
+  at: '2026-12-05T01:59:30+08:00'
+  reason: 用户验收通过并授权按完成度提交到仓库
+  evidence_ref: docs/workflow/evidence/TASK-001.yaml

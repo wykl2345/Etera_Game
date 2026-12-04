@@ -1,0 +1,85 @@
+schema_version: 1
+id: TASK-011
+title: 实现 WS 断线恢复机制（原 T-07 / 审计 T2）
+type: feature
+risk: high
+priority: normal
+status: DRAFT
+spec_revision: 1
+spec_ref: null
+objective: 在服务端按 client_id 暂存会话并在前端重连后恢复当前局面，解决刷新/断网即丢局问题。
+non_goals: []
+dependencies: []
+required_skills:
+- project-development-workflow
+context_refs:
+- docs/requirements.md
+- docs/architecture.md
+- docs/planning/2026-11-14-引擎一致性审计.md
+scope:
+  allowed_paths:
+  - backend/ws_gateway.py
+  - backend/tests/test_ws_gateway.py
+  - frontend/src/ws/client.ts
+  - frontend/src/stores/game.ts
+  - frontend/src/stores/game.test.ts
+  - protocol/ws_schema.json
+  protected_paths:
+  - DSL.txt
+  - protocol/ws_schema.json
+  - CONTEXT.md
+  - AGENTS.md
+  allowed_actions:
+  - edit
+  - test
+  constraints:
+  - git commit / push / merge 须用户单独授权
+acceptance:
+- id: AC-01
+  criterion: 断线重连后状态与界面可恢复，且协议契约测试全绿
+  method: python tools/verify.py --profile all
+verification:
+  commands:
+  - python tools/verify.py --profile all
+  independent_review_required: true
+  human_acceptance_required: true
+approval:
+  granted: false
+  by: null
+  at: null
+  source: null
+  spec_revision: null
+  scope_snapshot: null
+publication:
+  by: null
+  at: null
+execution:
+  owner: null
+  started_at: null
+  base_commit: null
+  branch: null
+  workspace: null
+  checkpoint: null
+blocker: null
+result:
+  summary: null
+  changed_paths: []
+  commit: null
+  diff_ref: null
+  evidence_ref: null
+  known_issues: []
+review:
+  by: null
+  independence: null
+  verdict: null
+  revision: null
+  evidence_ref: null
+closure:
+  accepted_by: null
+  accepted_at: null
+  accepted_revision: null
+  accepted_artifact: null
+  waivers: []
+  delivered_ref: null
+  closed_at: null
+history: []
