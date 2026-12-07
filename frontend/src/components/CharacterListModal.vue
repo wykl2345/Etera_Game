@@ -49,7 +49,7 @@ const SORTS: { key: CharSort; label: string }[] = [
             <span>HP {{ c.stats.hp }}/{{ c.stats.max_hp }}</span>
             <span>MP {{ c.stats.mp }}/{{ c.stats.max_mp }}</span>
             <span>体力 {{ c.stats.stamina }}/{{ c.stats.max_stamina }}</span>
-            <span class="loc">{{ c.location || '—' }}</span>
+            <span class="loc">{{ c.location_name || c.location || '—' }}</span>
             <span class="enter">查看 ›</span>
           </div>
         </li>

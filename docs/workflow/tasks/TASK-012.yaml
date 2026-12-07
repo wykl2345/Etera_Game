@@ -3,11 +3,11 @@ id: TASK-012
 title: 实现 event.after_days 真实定时触发与存档恢复（原 T-06 / 审计 T1）
 type: feature
 risk: high
-priority: low
-status: DRAFT
-spec_revision: 1
+priority: high
+status: ACCEPTANCE
+spec_revision: 2
 spec_ref: null
-objective: 实现天推进时扫描到期回调并投递到游戏线程，明确回调与存档序列化的设计取舍并更新 DSL.txt 与自检。
+objective: 实现 event.after_days（到期触发）与 event.after_events（经过 N 次事件触发）真实调度与存读档持久化；采用事件名字符串可存档主形态 + 闭包同局兼容双形态，并更新 DSL.txt、自检剧本与单测。
 non_goals: []
 dependencies: []
 required_skills:
@@ -40,36 +40,51 @@ verification:
   independent_review_required: true
   human_acceptance_required: true
 approval:
-  granted: false
-  by: null
-  at: null
-  source: null
-  spec_revision: null
-  scope_snapshot: null
+  granted: true
+  by: user
+  at: '2026-12-05T12:43:07+08:00'
+  source: 'user chat approval (2026-12-05T12:43:07+08:00: 批准双形态方案并要求同时支持到期触发与经过事件触发)'
+  spec_revision: 2
+  scope_snapshot:
+    allowed_paths:
+    - backend/engine/**
+    - backend/ws_gateway.py
+    - backend/tests/**
+    - DSL.txt
+    - Data/scenarios/system/dsl_selftest.lua
+    allowed_actions:
+    - edit
+    - test
 publication:
-  by: null
-  at: null
+  by: user
+  at: '2026-12-05T12:43:07+08:00'
 execution:
-  owner: null
-  started_at: null
-  base_commit: null
-  branch: null
-  workspace: null
-  checkpoint: null
+  owner: antigravity-agent
+  started_at: '2026-12-05T12:52:00+08:00'
+  base_commit: 9595ea9
+  branch: main
+  workspace: /home/eterk/projects/EE1
+  checkpoint: awaiting_human_acceptance
 blocker: null
 result:
-  summary: null
-  changed_paths: []
+  summary: 实现 event.after_days 与 event.after_events 双形态延时触发（事件名字符串可存档队列 + 同局内 Lua 闭包回调）并接入日常睡醒/天推进及 Hub 事件完成链路；首轮独立审查指出 event_epoch 跨进程读档未持久化及读档未清理旧闭包等问题（FAIL），修复并增补重启/读档回归单测后二轮复审 PASS。
+  changed_paths:
+  - backend/engine/game_context.py
+  - backend/engine/api_bridge.py
+  - backend/ws_gateway.py
+  - backend/tests/test_engine_events.py
+  - DSL.txt
+  - Data/scenarios/system/dsl_selftest.lua
   commit: null
-  diff_ref: null
-  evidence_ref: null
+  diff_ref: working-tree
+  evidence_ref: docs/workflow/evidence/TASK-012.yaml
   known_issues: []
 review:
-  by: null
-  independence: null
-  verdict: null
-  revision: null
-  evidence_ref: null
+  by: research-subagent
+  independence: INDEPENDENT
+  verdict: PASS
+  revision: 2
+  evidence_ref: docs/workflow/evidence/TASK-012.yaml
 closure:
   accepted_by: null
   accepted_at: null
@@ -78,4 +93,16 @@ closure:
   waivers: []
   delivered_ref: null
   closed_at: null
-history: []
+history:
+- from: DRAFT
+  to: RUNNING
+  by: antigravity-agent
+  at: '2026-12-05T12:52:00+08:00'
+  reason: 按用户授权启动 TASK-012（event.after_days 与 event.after_events 真实定时触发）
+  evidence_ref: null
+- from: RUNNING
+  to: ACCEPTANCE
+  by: antigravity-agent
+  at: '2026-12-06T23:33:00+08:00'
+  reason: 引擎 4 项门禁与全量回归通过，独立审查二轮复审 PASS，提交用户验收
+  evidence_ref: docs/workflow/evidence/TASK-012.yaml

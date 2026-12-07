@@ -1,0 +1,120 @@
+schema_version: 1
+id: TASK-024
+title: 睡觉改为按最大值 40% 恢复生命与体力
+type: feature
+risk: normal
+priority: normal
+status: DONE
+spec_revision: 1
+spec_ref: null
+objective: 将睡觉与共寝恢复逻辑调整为生命与体力各自恢复最大值的 40%（封顶于最大值），修复森林采集等扣血无法通过睡觉恢复的问题；修罗场 QTE 失利时采用先扣体力再按 40% 恢复的结算规则。
+non_goals: []
+dependencies: []
+required_skills:
+- project-development-workflow
+context_refs:
+- backend/ws_gateway.py
+- frontend/src/stores/game.ts
+- frontend/src/components/HubScreen.vue
+scope:
+  allowed_paths:
+  - backend/ws_gateway.py
+  - backend/tests/test_companion.py
+  - backend/tests/test_ws_gateway.py
+  - frontend/src/stores/game.ts
+  - frontend/src/stores/game.test.ts
+  - frontend/src/components/HubScreen.vue
+  protected_paths:
+  - DSL.txt
+  - protocol/ws_schema.json
+  - CONTEXT.md
+  - AGENTS.md
+  allowed_actions:
+  - edit
+  - test
+  constraints:
+  - git commit / push / merge 须用户单独授权
+acceptance:
+- id: AC-01
+  criterion: 睡觉后生命与体力按 +round(max * 0.4) 恢复并封顶于最大值；QTE 失利先扣 30 体力再按 40% 结算恢复
+  method: python tools/verify.py --profile all
+- id: AC-02
+  criterion: 实机扣血后睡觉可恢复 40% 生命与体力且界面文案一致
+  method: 用户实机验收
+verification:
+  commands:
+  - python tools/verify.py --profile all --emit-evidence TASK-024
+  independent_review_required: false
+  human_acceptance_required: true
+approval:
+  granted: true
+  by: user
+  at: '2026-12-07T00:40:18+08:00'
+  source: 'user chat approval (2026-12-07T00:40:18+08:00: 授权执行睡觉按 40% 恢复生命与体力)'
+  spec_revision: 1
+  scope_snapshot:
+    allowed_paths:
+    - backend/ws_gateway.py
+    - backend/tests/test_companion.py
+    - backend/tests/test_ws_gateway.py
+    - frontend/src/stores/game.ts
+    - frontend/src/stores/game.test.ts
+    - frontend/src/components/HubScreen.vue
+    allowed_actions:
+    - edit
+    - test
+publication:
+  by: user
+  at: '2026-12-07T00:40:18+08:00'
+execution:
+  owner: antigravity-agent
+  started_at: '2026-12-07T00:45:00+08:00'
+  base_commit: 9595ea9
+  branch: main
+  workspace: /home/eterk/projects/EE1
+  checkpoint: completed
+blocker: null
+result:
+  summary: 将睡觉与共寝恢复逻辑改为生命与体力各自恢复最大值的 40%（封顶于最大值），QTE 失利惩罚时先扣 30 体力（最低 0）再恢复 40% 最大生命与体力，并同步前端提示文案与回归测试。
+  changed_paths:
+  - backend/ws_gateway.py
+  - backend/tests/test_companion.py
+  - frontend/src/stores/game.ts
+  - frontend/src/components/HubScreen.vue
+  commit: null
+  diff_ref: working-tree
+  evidence_ref: docs/workflow/evidence/TASK-024.yaml
+  known_issues: []
+review:
+  by: research-subagent
+  independence: INDEPENDENT
+  verdict: PASS
+  revision: 1
+  evidence_ref: docs/workflow/evidence/TASK-024.yaml
+closure:
+  accepted_by: user
+  accepted_at: '2026-12-07T12:54:03+08:00'
+  accepted_revision: 1
+  accepted_artifact: working-tree
+  waivers: []
+  delivered_ref: working-tree
+  closed_at: '2026-12-07T12:55:00+08:00'
+history:
+- from: DRAFT
+  to: RUNNING
+  by: antigravity-agent
+  at: '2026-12-07T00:45:00+08:00'
+  reason: 按用户授权立项并启动 TASK-024（睡觉 40% 恢复生命与体力）
+  evidence_ref: null
+- from: RUNNING
+  to: ACCEPTANCE
+  by: antigravity-agent
+  at: '2026-12-07T01:02:00+08:00'
+  reason: 完成 40% 生命与体力恢复及惩罚顺序测试，全量门禁与独立审查 PASS，提交用户验收
+  evidence_ref: docs/workflow/evidence/TASK-024.yaml
+- from: ACCEPTANCE
+  to: DONE
+  by: user
+  at: '2026-12-07T12:54:03+08:00'
+  reason: 用户实机验收通过，批准归档
+  evidence_ref: docs/workflow/evidence/TASK-024.yaml

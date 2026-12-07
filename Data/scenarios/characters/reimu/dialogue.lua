@@ -880,6 +880,210 @@ local BANK = {
     },
 }
 
+-- 地点与同场联动话题池（选项 A「聊聊这儿」使用）
+local SCENE_BG = {
+    home = "home",
+    market = "market",
+    hakurei_shrine = "shrine",
+    magic_forest = "forest",
+}
+
+local OUTSIDE_HELLO = {
+    home = {
+        {
+            title = "屋里倒茶",
+            lines = {
+                { "N", "灵梦在桌边坐下，目光打量着你屋里的摆设。" },
+                { "R", "比神社那边暖和点。先给我倒杯水。" },
+            },
+        },
+        {
+            title = "难得进门",
+            lines = {
+                { "R", "总算不用一直吹山风了。" },
+                { "N", "她把外衣袖口理齐，靠在椅背上。" },
+            },
+        },
+    },
+    market = {
+        {
+            title = "集市人潮",
+            lines = {
+                { "N", "街面摊位挨得紧，叫卖声一阵阵传过来。" },
+                { "R", "别走太快，回头还得找人。" },
+            },
+        },
+        {
+            title = "看摊挑货",
+            lines = {
+                { "R", "今天摊子倒挺多，就是价钱没便宜多少。" },
+                { "N", "灵梦停在点心摊前看了两眼。" },
+            },
+        },
+    },
+    magic_forest = {
+        {
+            title = "雾里林径",
+            lines = {
+                { "N", "林子里雾气很重，踩在落叶上沙沙作响。" },
+                { "R", "跟紧点。这地方路标全靠树皮上的刻痕。" },
+            },
+        },
+        {
+            title = "森林微凉",
+            lines = {
+                { "R", "湿气真重，衣服都要沾上松脂味了。" },
+                { "N", "她伸手拨开垂下来的低矮树枝。" },
+            },
+        },
+    },
+}
+
+local SCENE_CHAT = {
+    home = {
+        {
+            title = "屋里的茶具",
+            lines = {
+                { "N", "灵梦拿起架上那只缺了个小口的粗瓷杯。" },
+                { "R", "神社那边也有一套差不多的，还是前年村里送的。" },
+                { "R", "茶叶子省着泡，能喝到开春。" },
+            },
+        },
+        {
+            title = "窗台阳光",
+            lines = {
+                { "N", "午后的光穿过木窗落在地板上。" },
+                { "R", "你这院子虽小，扫起来倒是省事得多。" },
+                { "R", "不像神社那条石阶，刮一场风就全白干。" },
+            },
+        },
+        {
+            title = "屋檐风声",
+            lines = {
+                { "R", "村里的房子密，连风声都比山顶小一半。" },
+                { "N", "她往窗外看了一眼，又把目光收回来。" },
+                { "R", "真偷懒的时候，待在这儿确实不错。" },
+            },
+        },
+    },
+    market = {
+        {
+            title = "价签与算盘",
+            lines = {
+                { "N", "灵梦蹲在杂货摊前，盯着木牌上的价钱。" },
+                { "R", "上个月盐还是这个数，怎么糖又涨了两文。" },
+                { "R", "回头得记着，去镇口那家买才划算。" },
+            },
+        },
+        {
+            title = "点心摊的香气",
+            lines = {
+                { "N", "炉上的糖浆正冒着热气，甜香飘出半条街。" },
+                { "R", "只是路过闻闻，又不是非买不可。" },
+                { "N", "嘴上这么说，她的脚步却慢了半拍。" },
+            },
+        },
+        {
+            title = "熟面孔参拜客",
+            lines = {
+                { "R", "刚才卖菜那位大婶，前天还上山求过安产符。" },
+                { "R", "村里人虽小气，真有事时还是会往神社跑。" },
+                { "N", "她顺手替路边摊主捡起滚落的竹筐。" },
+            },
+        },
+    },
+    magic_forest = {
+        {
+            title = "林间菌群",
+            lines = {
+                { "N", "灵梦用鞋尖轻轻拨开一丛颜色艳丽的野菇。" },
+                { "R", "越亮越不能碰。上次魔理沙煮完差点把屋顶掀了。" },
+                { "R", "真想采东西，挑那些长在背阴老树根下的。" },
+            },
+        },
+        {
+            title = "迷路的雾",
+            lines = {
+                { "N", "树冠遮住大半天光，四周静得只剩风吹树叶。" },
+                { "R", "这边灵气乱，普通人进来转两圈就分不清南北。" },
+                { "R", "有我在前面看着，倒省得你绕远路。" },
+            },
+        },
+        {
+            title = "去魔理沙家的路",
+            lines = {
+                { "R", "再往里走半里就是那家伙的木屋。" },
+                { "R", "门口通常堆着一摞扫帚和空药瓶，很好认。" },
+                { "N", "她顺手整了整肩上的御币。" },
+            },
+        },
+    },
+    hakurei_shrine = {
+        {
+            title = "风里的铃声",
+            lines = {
+                { "N", "本殿前的麻绳被山风吹得轻轻晃动。" },
+                { "R", "今天香客还是不多，不过空气比山下清亮。" },
+                { "R", "站在这儿看村里的炊烟，倒也挺解闷。" },
+            },
+        },
+        {
+            title = "缘侧的阴影",
+            lines = {
+                { "R", "缘侧这块木板是我去年自己换的，踩上去最稳。" },
+                { "N", "她坐下拍了拍身边的空位。" },
+                { "R", "陪我走一圈回来，先歇口气吧。" },
+            },
+        },
+        {
+            title = "赛钱箱近况",
+            lines = {
+                { "N", "灵梦往赛钱箱那头瞥了一眼。" },
+                { "R", "刚摇了摇，里头照旧空得能听见回声。" },
+                { "R", "算了，至少今天没谁跑来砸场子。" },
+            },
+        },
+    },
+}
+
+local PRESENT_CHAT = {
+    marisa = {
+        {
+            title = "魔理沙又在兜售什么",
+            lines = {
+                { "M", "哟灵梦！正好你们都在，来看看我新找的亮晶晶！" },
+                { "R", "先说好，来路不明的东西不准放进神社仓库。" },
+                { "M", "切，真小气。这回可是正经在林子里捡的。" },
+                { "N", "两个人在你面前一左一右拌起了嘴。" },
+            },
+        },
+        {
+            title = "扫除与飞行",
+            lines = {
+                { "R", "你扫帚上的尘比我屋檐还厚，还好意思飞来飞去。" },
+                { "M", "这叫实战勋章 da☆ze！哪天借你扫两天院子？" },
+                { "R", "免了，我怕把落叶全吹到赛钱箱里。" },
+            },
+        },
+        {
+            title = "茶点归谁",
+            lines = {
+                { "M", "喂，刚才路过买的点心还有剩吗？" },
+                { "R", "自己去烧水泡茶，别只盯着别人手里的盘子。" },
+                { "N", "魔理沙嘿嘿一乐，还是乖乖坐到了一旁。" },
+            },
+        },
+        {
+            title = "顺路结伴",
+            lines = {
+                { "M", "难得见你拉着人一起逛，稀奇啊灵梦。" },
+                { "R", "少多嘴。只是顺路，省得有人一个人乱走迷路。" },
+                { "M", "好好好，我懂，我懂。" },
+            },
+        },
+    },
+}
+
 -- 阶段是剧情突破的结果；不能让高好感跳过剧情门槛。
 local function current_tier()
     local rel = data.get_relation("reimu")
@@ -905,6 +1109,7 @@ end
 
 -- 先过滤时段，再去掉上一条；只有一个符合条件时允许重复。
 local function choose(bank, key)
+    if bank == nil or #bank == 0 then return nil end
     local now = world.get_time()
     local last = data.get_flag("reimu", key, 0)
     local valid = {}
@@ -924,24 +1129,31 @@ local function choose(bank, key)
     return bank[index]
 end
 
+local shown_marisa = false
+
 local function display(entry)
     if entry == nil then return end
     for _, line in ipairs(entry.lines) do
         if line[1] == "R" then
             ui.text("灵梦：" .. line[2], "pink")
+        elseif line[1] == "M" then
+            if not shown_marisa then
+                ui.show_character("reimu", "normal", "right")
+                ui.show_character("marisa", "grin", "left")
+                shown_marisa = true
+            end
+            ui.text("魔理沙：" .. line[2], "orange")
         elseif line[1] == "N" then
             ui.text(line[2], "white")
         elseif line[1] == "H" then
-            ui.show_character("reimu", line[2], "center")
+            ui.show_character("reimu", line[2], shown_marisa and "right" or "center")
         end
     end
 end
 
 return {
     on_event = "dialogue:reimu",
-    -- 同行者打招呼（T-12）：点 Hub「同行者」栏头像时随机说一句。
-    -- 剧本提供优先于 Data/config/companion.yaml 的占位条目（ADR-0013）。
-    -- 单句 ≤30 字（气泡最多两行）；不写语气描写、不带玩家台词。
+    -- 同行者打招呼与睡前道别（ADR-0013）
     companion = {
         char = "reimu",
         greetings = {
@@ -952,6 +1164,12 @@ return {
             "……累了就说。我等着。",
             "别乱摘路边的蘑菇。",
         },
+        sleep_partings = {
+            "不早了，我先回去了。",
+            "早点睡，明天再说。",
+            "天黑路不好走，我回神社了。",
+            "……锁好门，我先走一步。",
+        },
     },
     hub = {
         char = "reimu",
@@ -961,18 +1179,56 @@ return {
     },
     execute = function()
         data.log_start("reimu", "闲聊")
+        shown_marisa = false
+        local loc = world.get_location()
+        local is_comp = (world.get_companion() == "reimu")
+        local marisa = data.get_chara("marisa")
+        local marisa_here = (marisa ~= nil and marisa.location == loc)
+        local at_shrine = (loc == "hakurei_shrine")
+
         local tier = current_tier()
         local scripts = BANK[tier]
-        ui.set_background("shrine", "fade")
+        ui.set_background(SCENE_BG[loc] or "shrine", "fade")
         ui.show_character("reimu", "normal", "center")
-        display(choose(scripts.hello, "last_daily_hello_" .. tier))
 
-        local choice = ui.ask_choice({ "随便聊聊", "帮忙做事", "告辞" })
-        if choice == 1 then
+        if not at_shrine and OUTSIDE_HELLO[loc] then
+            display(choose(OUTSIDE_HELLO[loc], "last_out_hello_" .. loc))
+        else
+            display(choose(scripts.hello, "last_daily_hello_" .. tier))
+        end
+
+        local has_ctx = (not at_shrine) or is_comp or marisa_here
+        local action = ""
+        if at_shrine and has_ctx then
+            local c = ui.ask_choice({ "随便聊聊", "聊聊这儿", "帮忙做事", "告辞" })
+            action = ({ "chat", "ctx", "help", "bye" })[c] or "bye"
+        elseif not at_shrine then
+            local c = ui.ask_choice({ "随便聊聊", "聊聊这儿", "告辞" })
+            action = ({ "chat", "ctx", "bye" })[c] or "bye"
+        else
+            local c = ui.ask_choice({ "随便聊聊", "帮忙做事", "告辞" })
+            action = ({ "chat", "help", "bye" })[c] or "bye"
+        end
+
+        if action == "chat" then
             display(choose(scripts.chat, "last_daily_chat_" .. tier))
             data.modify_relation("reimu", 12)
             ui.text("（好感 +12）", "gray")
-        elseif choice == 2 then
+        elseif action == "ctx" then
+            local pool = {}
+            for _, item in ipairs(SCENE_CHAT[loc] or SCENE_CHAT.hakurei_shrine) do
+                pool[#pool + 1] = item
+            end
+            if marisa_here then
+                for _, item in ipairs(PRESENT_CHAT.marisa) do
+                    pool[#pool + 1] = item
+                end
+            end
+            local key = "last_ctx_chat_" .. loc .. (marisa_here and "_m" or "")
+            display(choose(pool, key))
+            data.modify_relation("reimu", 14)
+            ui.text("（好感 +14）", "gray")
+        elseif action == "help" then
             display(choose(scripts.help, "last_daily_help_" .. tier))
             data.modify_relation("reimu", 20)
             data.modify_stat("player", "stamina", -5)
@@ -981,6 +1237,9 @@ return {
             display(choose(scripts.bye, "last_daily_bye_" .. tier))
         end
 
+        if shown_marisa then
+            ui.hide_character("marisa")
+        end
         ui.hide_character("reimu")
         data.log_commit()
     end,

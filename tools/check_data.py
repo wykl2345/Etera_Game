@@ -78,9 +78,10 @@ ALLOWED_CHAR_KEYS = {
 ALLOWED_GAME_SETTINGS_ROOT = {"engine_version", "game"}
 ALLOWED_GAME_SETTINGS_GAME = {"title", "description", "start_day", "start_time_of_day", "start_location"}
 ALLOWED_SCENES_ROOT = {"default_music", "regions", "scenes"}
-ALLOWED_SCENE_KEYS = {"name", "region", "desc", "sleep", "sleep_require_flag", "shop", "background", "music"}
+ALLOWED_SCENE_KEYS = {"name", "region", "desc", "sleep", "sleep_require_flag", "shop", "background", "music", "music_night"}
 ALLOWED_ITEM_KEYS = {"name", "price", "gift_value", "desc", "category", "usable", "use_effects"}
 ALLOWED_SHOP_KEYS = {"name", "items", "markup"}
+ALLOWED_COMPANION_ROOT = {"greet", "sleep_parting"}
 
 EXEMPT_SCENARIOS = {
     "system/dsl_selftest.lua",
@@ -202,9 +203,10 @@ def check_repo(repo_root: Path) -> list[str]:
             bg = sspec.get("background") or sid
             if not (bg_dir / f"{bg}.png").exists():
                 errors.append(f"Data/config/scenes.yaml: 地点 '{sid}' 的背景 '{bg}' 不存在于 resources/images/backgrounds/")
-            mus = sspec.get("music")
-            if mus and not _audio_exists(music_dir, str(mus)):
-                errors.append(f"Data/config/scenes.yaml: 地点 '{sid}' 的 music '{mus}' 找不到音频文件")
+            for mfield in ("music", "music_night"):
+                mus = sspec.get(mfield)
+                if mus and not _audio_exists(music_dir, str(mus)):
+                    errors.append(f"Data/config/scenes.yaml: 地点 '{sid}' 的 {mfield} '{mus}' 找不到音频文件")
 
     # 5. game_settings.yaml（ADR-0012）
     gs_data = parsed_yaml.get("Data/config/game_settings.yaml")
@@ -246,6 +248,23 @@ def check_repo(repo_root: Path) -> list[str]:
                     f"{rel}: favorite_items '{fav}' 不在 Data/items/items.yaml 的键中（必须写物品 ID 而非显示名）"
                 )
 
+    # 6.5 companion.yaml（ADR-0012 / ADR-0013）
+    comp_data = parsed_yaml.get("Data/config/companion.yaml")
+    if isinstance(comp_data, dict):
+        extra_comp = set(comp_data.keys()) - ALLOWED_COMPANION_ROOT
+        if extra_comp:
+            errors.append(f"Data/config/companion.yaml: 存在未登记顶层字段 {sorted(extra_comp)}")
+        for sec in ALLOWED_COMPANION_ROOT:
+            sec_map = comp_data.get(sec)
+            if sec_map is None:
+                continue
+            if not isinstance(sec_map, dict):
+                errors.append(f"Data/config/companion.yaml: {sec} 必须是角色映射")
+                continue
+            for cid in sec_map:
+                if char_ids and str(cid) not in char_ids:
+                    errors.append(f"Data/config/companion.yaml: {sec}.{cid} 不在 Data/characters/ 中")
+
     # 7. Lua 剧本 Hub 字段、唯一性、资源引用与 ADR-0011 档位一致性
     seen_events: dict[str, str] = {}
     seen_hide_flags: dict[str, str] = {}
@@ -280,17 +299,45 @@ def check_repo(repo_root: Path) -> list[str]:
         if not hub_blk:
             continue
 
-        ch_m = re.search(r'\bchar\s*=\s*"([^"]+)"', hub_blk)
-        if ch_m and char_ids and ch_m.group(1) not in char_ids:
+        ch_m = re.search(r'\bchar\s*=\s*"([^"]*)"', hub_blk)
+        has_char = bool(ch_m and ch_m.group(1))
+        if has_char and char_ids and ch_m.group(1) not in char_ids:
             errors.append(f"{rel}: hub.char '{ch_m.group(1)}' 不在 Data/characters/ 中")
+
+        rs_single = re.search(r'\brequire_scene\s*=\s*"([^"]+)"', hub_blk)
+        rs_list = _extract_lua_block(hub_blk, "require_scene")
+        req_scenes: list[str] = []
+        if rs_single:
+            req_scenes = [rs_single.group(1)]
+        elif rs_list is not None:
+            req_scenes = re.findall(r'"([^"]+)"', rs_list)
+        if not has_char and not req_scenes:
+            errors.append(f"{rel}: hub 缺少 char 时必须声明非空 require_scene")
+        for sc_id in req_scenes:
+            if scenes_map and sc_id not in scenes_map:
+                errors.append(f"{rel}: hub.require_scene '{sc_id}' 不在 scenes.yaml 中")
+
+        rc_single = re.search(r'\brequire_companion\s*=\s*"([^"]+)"', hub_blk)
+        rc_list = _extract_lua_block(hub_blk, "require_companion")
+        req_comps: list[str] = []
+        if rc_single:
+            req_comps = [rc_single.group(1)]
+        elif rc_list is not None:
+            req_comps = re.findall(r'"([^"]+)"', rc_list)
+        for cid in req_comps:
+            if char_ids and cid not in char_ids:
+                errors.append(f"{rel}: hub.require_companion '{cid}' 不在 Data/characters/ 中")
 
         rt_m = re.search(r'\brequire_time\s*=\s*"([^"]+)"', hub_blk)
         if rt_m and rt_m.group(1) not in valid_times:
             errors.append(f"{rel}: 非法 hub.require_time '{rt_m.group(1)}'（合法值: {sorted(valid_times)}）")
 
         ds_m = re.search(r'\bdate_scene\s*=\s*"([^"]+)"', hub_blk)
-        if ds_m and scenes_map and ds_m.group(1) not in scenes_map:
-            errors.append(f"{rel}: hub.date_scene '{ds_m.group(1)}' 不在 scenes.yaml 中")
+        if ds_m:
+            if not has_char:
+                errors.append(f"{rel}: 无 char 的地点动作不能声明 hub.date_scene")
+            elif scenes_map and ds_m.group(1) not in scenes_map:
+                errors.append(f"{rel}: hub.date_scene '{ds_m.group(1)}' 不在 scenes.yaml 中")
 
         for num_field in ("stamina_cost", "daily_limit", "require_day_min"):
             nm = re.search(rf"\b{num_field}\s*=\s*(-?\d+)", hub_blk)
@@ -307,6 +354,8 @@ def check_repo(repo_root: Path) -> list[str]:
         # ADR-0011 档位守卫：避免误抄 0~100 旧制阈值
         rr_m = re.search(r"\brequire_relation\s*=\s*(-?\d+)", hub_blk)
         rf_m = re.search(r'\brequire_flag\s*=\s*"([^"]+)"', hub_blk)
+        if rr_m and not has_char:
+            errors.append(f"{rel}: 无 char 的地点动作不能声明 hub.require_relation")
         if rr_m:
             rr = int(rr_m.group(1))
             req_flag = rf_m.group(1) if rf_m else ""

@@ -29,8 +29,10 @@ class Scene:
     sleep_require_flag: str = ""
     shop: str = ""
     background: str = ""
-    # BGM id（resources/audio/music/{id}.mp3|wav|ogg）；空串 = 该地点静音
-    music: str = ""
+    # BGM id（resources/audio/music/{id}.mp3|wav|ogg）；None = 回落 default_music，"" = 显式静音
+    music: Optional[str] = None
+    # 可选夜间 BGM（evening/night 时段覆盖 music）
+    music_night: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -116,7 +118,8 @@ class SceneRegistry:
                 sleep_require_flag=str(spec.get("sleep_require_flag", "") or ""),
                 shop=str(spec.get("shop", "") or ""),
                 background=str(spec.get("background", "") or ""),
-                music=str(spec.get("music", "") or ""),
+                music=str(spec["music"]) if "music" in spec and spec["music"] is not None else None,
+                music_night=str(spec["music_night"]) if "music_night" in spec and spec["music_night"] is not None else None,
             )
 
         logger.info(
@@ -154,11 +157,14 @@ class SceneRegistry:
                 return False
         return True
 
-    def music_of(self, scene_id: str) -> str:
-        """地点 BGM id：优先场景自己的 music；未配置则回落 default_music。"""
+    def music_of(self, scene_id: str, time_of_day: Optional[str] = None) -> str:
+        """地点 BGM id：evening/night 优先 music_night，其次 music；显式 "" 表示静音，未配置(None)回落 default_music。"""
         scene = self._scenes.get(scene_id)
-        if scene is not None and scene.music:
-            return scene.music
+        if scene is not None:
+            if time_of_day in ("evening", "night") and scene.music_night is not None:
+                return scene.music_night
+            if scene.music is not None:
+                return scene.music
         return self.default_music
 
     def shop_of(self, scene_id: str) -> str:
@@ -249,15 +255,21 @@ class SceneRegistry:
         return list(self._scenes.keys())
 
 
-def push_scene_music(output: Any, registry: "SceneRegistry", scene_id: str, volume: float = 0.7) -> None:
-    """按地点推 BGM（系统移动与剧本 world.set_location 共用一处逻辑）。
+def push_scene_music(
+    output: Any,
+    registry: "SceneRegistry",
+    scene_id: str,
+    volume: float = 0.7,
+    time_of_day: Optional[str] = None,
+) -> None:
+    """按地点（及可选时段）推 BGM（系统移动、进 Hub 与剧本 world.set_location 共用一处逻辑）。
 
     场景表 `music` 缺省回落到顶层 `default_music`；写 "" 表示该地点静音。
     前端按曲名去重，重复推送不会重播。
     """
     if output is None or registry is None:
         return
-    music = registry.music_of(scene_id)
+    music = registry.music_of(scene_id, time_of_day=time_of_day)
     if music:
         output.send({"type": "audio.music_play",
                      "payload": {"name": music, "volume": volume, "loop": True}})

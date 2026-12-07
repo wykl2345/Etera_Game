@@ -21,6 +21,10 @@ onMounted(() => {
   store.connect()
 })
 
+function reconnect(): void {
+  store.reconnectNow()
+}
+
 function reload(): void {
   window.location.reload()
 }
@@ -47,11 +51,14 @@ function reload(): void {
     <GiftModal v-if="panel === 'gift'" />
     <InventoryModal v-if="panel === 'inventory'" />
 
-    <!-- 后端崩溃/断线：不再停在旧画面假装卡死 -->
+    <!-- 后端崩溃/断线：支持原地重连恢复，也可刷新页面 -->
     <div v-if="connectionLost" class="conn-lost">
       <h2>与服务器断开连接</h2>
-      <p>后端可能出错或已重启。刷新页面可重新连接；当前进度可能丢失。</p>
-      <button class="btn" @click="reload">刷新页面</button>
+      <p>正在尝试自动重连；后端重启后可通过「立即重连」或刷新页面恢复进度。</p>
+      <div class="conn-actions">
+        <button class="btn" @click="reconnect">立即重连</button>
+        <button class="btn" @click="reload">刷新页面</button>
+      </div>
     </div>
   </div>
 </template>
@@ -89,6 +96,10 @@ function reload(): void {
   max-width: 420px;
   font-size: 12px;
   line-height: 1.8;
+}
+.conn-actions {
+  display: flex;
+  gap: 12px;
 }
 .conn-lost .btn {
   margin-top: 10px;

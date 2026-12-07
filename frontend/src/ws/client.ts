@@ -1,7 +1,6 @@
 /**
  * WS 客户端 —— 协议见 docs/architecture.md §四
- * 引擎 → 前端：ui.* 指令（推送）
- * 前端 → 引擎：game.start / choice.made / input.submit
+ * 支持断线退避自动重连与手动重连（TASK-011）。
  */
 export interface WsMessage {
   type: string
@@ -15,25 +14,84 @@ export class WsClient {
   private ws: WebSocket | null = null
   private handlers = new Map<string, Set<MessageHandler>>()
   private connected = false
+  private lastUrl = ''
+  private autoReconnect = false
+  private manualClose = false
+  private shouldNotifyReconnect = false
+  private reconnectAttempt = 0
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null
 
   get isConnected(): boolean {
     return this.connected
   }
 
+  setAutoReconnect(enabled: boolean): void {
+    this.autoReconnect = enabled
+    if (!enabled && this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
+  }
+
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
+  }
+
+  private scheduleReconnect(): void {
+    if (!this.autoReconnect || this.manualClose || !this.lastUrl || this.reconnectTimer) return
+    const delays = [1000, 2000, 4000]
+    const delay = delays[Math.min(this.reconnectAttempt, delays.length - 1)]
+    this.reconnectAttempt++
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null
+      if (!this.autoReconnect || this.manualClose || this.connected) return
+      this.connect(this.lastUrl).catch(() => {
+        this.scheduleReconnect()
+      })
+    }, delay)
+  }
+
   connect(url: string): Promise<void> {
+    this.lastUrl = url
+    this.manualClose = false
+    this.clearReconnectTimer()
     return new Promise((resolve, reject) => {
+      let settled = false
       const ws = new WebSocket(url)
       this.ws = ws
       ws.onopen = () => {
+        if (this.ws !== ws) return
         this.connected = true
+        this.reconnectAttempt = 0
+        settled = true
+        if (this.shouldNotifyReconnect) {
+          this.shouldNotifyReconnect = false
+          this.dispatch({ type: '__reconnected' })
+        }
         resolve()
       }
       ws.onerror = (ev) => {
-        reject(new Error('WS 连接失败: ' + String(ev)))
+        if (!settled) {
+          settled = true
+          reject(new Error('WS 连接失败: ' + String(ev)))
+        }
       }
       ws.onclose = () => {
+        if (this.ws !== ws) return
+        const wasConnected = this.connected
         this.connected = false
-        this.dispatch({ type: '__connection_closed' })
+        if (!settled) {
+          settled = true
+          reject(new Error('WS 连接已关闭'))
+        }
+        if (wasConnected && !this.manualClose) {
+          this.shouldNotifyReconnect = true
+          this.dispatch({ type: '__connection_closed' })
+          this.scheduleReconnect()
+        }
       }
       ws.onmessage = (ev) => {
         try {
@@ -45,6 +103,25 @@ export class WsClient {
     })
   }
 
+  reconnectNow(): Promise<void> {
+    if (!this.lastUrl) return Promise.reject(new Error('无 WS 连接地址'))
+    this.clearReconnectTimer()
+    this.shouldNotifyReconnect = true
+    return this.connect(this.lastUrl).catch((e) => {
+      this.scheduleReconnect()
+      throw e
+    })
+  }
+
+  disconnect(): void {
+    this.manualClose = true
+    this.clearReconnectTimer()
+    this.connected = false
+    const ws = this.ws
+    this.ws = null
+    ws?.close()
+  }
+
   /** 注册某类型消息处理器 */
   on(type: string, handler: MessageHandler): () => void {
     if (!this.handlers.has(type)) this.handlers.set(type, new Set())
@@ -54,10 +131,6 @@ export class WsClient {
 
   /**
    * 清空所有处理器。
-   *
-   * 用途：HMR / 组件重复挂载会让 store 的 connect() 被多次调用，而 on() 每次都
-   * 传入新的闭包，Set 无法去重 → handler 累积，同一条消息会被处理 N 次
-   * （表现：文本重复、选项被后续消息覆盖）。重绑前先清空可保证幂等。
    */
   clearHandlers(): void {
     this.handlers.clear()

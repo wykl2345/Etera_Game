@@ -111,11 +111,11 @@ const statValue = (key: string): string => {
           <template v-if="page === 0">
             <div class="block-title">基本情报</div>
             <div class="rows">
-              <div class="row"><span class="k">所在地点</span><span class="v">{{ ch.location || '—' }}</span></div>
+              <div class="row"><span class="k">所在地点</span><span class="v">{{ ch.location_name || ch.location || '—' }}</span></div>
               <div class="row">
                 <span class="k">标签</span>
                 <span class="v">
-                  <span v-for="t in ch.tags" :key="t" class="tag">{{ t }}</span>
+                  <span v-for="t in (ch.tag_labels?.length ? ch.tag_labels : ch.tags)" :key="t" class="tag">{{ t }}</span>
                   <span v-if="!ch.tags.length" class="dim">—</span>
                 </span>
               </div>
@@ -170,6 +170,16 @@ const statValue = (key: string): string => {
                 <span class="v mono dim">{{ s.lo }} ~ {{ s.hi }}</span>
               </div>
             </div>
+
+            <template v-if="ch.pair_relations?.length">
+              <div class="block-title">与其他角色的关系</div>
+              <div class="rows">
+                <div v-for="pr in ch.pair_relations" :key="pr.char_id" class="row">
+                  <span class="k">{{ pr.name }}</span>
+                  <span class="v mono">{{ pr.state_label }}（容忍度 {{ pr.tolerance }}）</span>
+                </div>
+              </div>
+            </template>
           </template>
 
           <!-- ── 页 3：记录 ── -->

@@ -15,18 +15,36 @@ return {
             return
         end
         if data.get_flag("daily", "morning_done", 0) == day then
-            return  -- 今天已经有人叫过了
+            return  -- 今天早安已满或被标记完成
         end
-
-        -- 同寝次日：只由同寝对象叫醒，别让别的角色抢先（ADR-0013）
-        local target = data.get_flag("daily", "wake_target", "")
-        if target ~= "" and data.get_flag("daily", "wake_day", 0) == day
-            and target ~= "marisa" then
+        if data.get_flag("daily", "morning_done_marisa", 0) == day then
+            return  -- 今天魔理沙已经叫醒过了
+        end
+        local max_m = data.get_flag("pref", "max_morning_events", 2)
+        local cnt = 0
+        if data.get_flag("daily", "morning_count_day", 0) == day then
+            cnt = data.get_flag("daily", "morning_count", 0)
+        end
+        if max_m > 0 and cnt >= max_m then
             return
         end
-        -- 同寝次日：她就在旁边，不走概率（ADR-0013）
-        local together = data.get_flag("daily", "wake_day", 0) == day
-            and data.get_flag("daily", "wake_target", "") == "marisa"
+
+        -- 同寝次日：支持单人(wake_target)与多人(wake_targets)留宿标记（ADR-0013 / TASK-013）
+        local together = false
+        if data.get_flag("daily", "wake_day", 0) == day then
+            local target = data.get_flag("daily", "wake_target", "")
+            local targets = data.get_flag("daily", "wake_targets", "")
+            local has_ticket = (target ~= "") or (targets ~= "")
+            if has_ticket then
+                local matched = (target == "marisa")
+                    or (targets == "marisa")
+                    or (string.find("," .. targets .. ",", ",marisa,", 1, true) ~= nil)
+                if not matched then
+                    return
+                end
+                together = true
+            end
+        end
 
         if not together then
             -- 有点交情才会来敲门：好感不到友人档（350，ADR-0013）不打扰
@@ -38,9 +56,23 @@ return {
             end
         end
 
-        data.set_flag("daily", "morning_done", day)
+        local next_cnt = cnt + 1
+        data.set_flag("daily", "morning_done_marisa", day)
+        data.set_flag("daily", "morning_count_day", day)
+        data.set_flag("daily", "morning_count", next_cnt)
+        if max_m > 0 and next_cnt >= max_m then
+            data.set_flag("daily", "morning_done", day)
+        end
+        if cnt > 0 then
+            ui.clear()
+        end
 
-        ui.set_background("home", "fade")
+        local loc = world.get_location()
+        if loc == "hakurei_shrine" then
+            ui.set_background("shrine", "fade")
+        else
+            ui.set_background("home", "fade")
+        end
         ui.text("―― " .. tostring(day) .. " 日目・朝 ――", "cyan", true)
         ui.show_character("marisa", "grin", "center")
         ui.text("魔理沙：起床啦！今天天气好得不得了！", "orange")

@@ -1,0 +1,141 @@
+schema_version: 1
+id: TASK-017
+title: 修复音乐播放全链路缺陷（clearHandlers 清空音频 / 实时音量 / 幽灵回退 / 静音配置 / HTTP 206）
+type: bug
+risk: normal
+priority: high
+status: DONE
+spec_revision: 1
+spec_ref: null
+objective: '修复游戏内音乐无声与播放异常：在 gameStore.bindHandlers 中重绑 initAudioHandlers 防止被 clearHandlers
+  清空；补齐设置滑块实时音量同步与切歌/停止取消防护；修复 scenes.yaml 显式 music: "" 不静音的问题；返回主菜单时停止 BGM；静态资源服务升级为多线程并支持
+  HTTP 206 Range。
+
+  '
+non_goals:
+- 不生成新 BGM 曲目（归属 TASK-008）
+dependencies: []
+required_skills:
+- project-development-workflow
+context_refs:
+- frontend/src/audio.ts
+- frontend/src/main.ts
+- frontend/src/stores/game.ts
+- backend/engine/scenes.py
+- backend/ws_gateway.py
+- backend/main.py
+scope:
+  allowed_paths:
+  - frontend/src/audio.ts
+  - frontend/src/main.ts
+  - frontend/src/stores/game.ts
+  - frontend/src/stores/game.test.ts
+  - backend/engine/scenes.py
+  - backend/ws_gateway.py
+  - backend/main.py
+  - backend/tests/test_ws_gateway.py
+  protected_paths:
+  - DSL.txt
+  - protocol/ws_schema.json
+  - CONTEXT.md
+  - AGENTS.md
+  allowed_actions:
+  - edit
+  - test
+  constraints:
+  - commit / push 须用户实机试听确认后再执行
+acceptance:
+- id: AC-01
+  criterion: store.connect() 之后 audio.music_play 正常触发，且修改设置 musicVolume 实时生效
+  method: cd frontend && npm test
+- id: AC-02
+  criterion: 静态资源服务支持 HTTP 206 Range 与 CORS，且 scenes.yaml music:"" 显式静音生效
+  method: pytest backend/tests/test_ws_gateway.py
+- id: AC-03
+  criterion: 用户实机打开前端试听 BGM 播放、切场景与音量滑块正常
+  method: 用户实机验收
+verification:
+  commands:
+  - .venv/bin/python tools/verify.py --profile all
+  independent_review_required: false
+  human_acceptance_required: true
+approval:
+  granted: true
+  by: user
+  at: '2026-12-05T02:17:36+08:00'
+  source: 'user chat instruction (2026-12-05T02:17:36+08:00: 修复音乐播放问题并启动游戏测试)'
+  spec_revision: 1
+  scope_snapshot:
+    allowed_paths:
+    - frontend/src/audio.ts
+    - frontend/src/main.ts
+    - frontend/src/stores/game.ts
+    - frontend/src/stores/game.test.ts
+    - backend/engine/scenes.py
+    - backend/ws_gateway.py
+    - backend/main.py
+    - backend/tests/test_ws_gateway.py
+    allowed_actions:
+    - edit
+    - test
+publication:
+  by: user
+  at: '2026-12-05T02:17:36+08:00'
+execution:
+  owner: antigravity-agent
+  started_at: '2026-12-05T02:19:00+08:00'
+  base_commit: 9595ea9
+  branch: main
+  workspace: wsl:Ubuntu-24.04:~/projects/EE1
+  checkpoint: completed
+blocker: null
+result:
+  summary: 修复 clearHandlers 清空音频、实时音量、幽灵回退、显式静音、HTTP 206 及「聊聊返回 Hub 因 game.abort 停歌且
+    game.hub 未恢复地点 BGM 导致音乐消失」问题；补充前后端回归测试，待用户复测验收。
+  changed_paths:
+  - frontend/src/audio.ts
+  - frontend/src/main.ts
+  - frontend/src/stores/game.ts
+  - frontend/src/stores/game.test.ts
+  - backend/engine/scenes.py
+  - backend/ws_gateway.py
+  - backend/main.py
+  - backend/tests/test_ws_gateway.py
+  commit: null
+  diff_ref: working-tree
+  evidence_ref: docs/workflow/evidence/TASK-017.yaml
+  known_issues: []
+review:
+  by: antigravity-agent
+  independence: SELF_REVIEW
+  verdict: PASS
+  revision: 1
+  evidence_ref: docs/workflow/evidence/TASK-017.yaml
+closure:
+  accepted_by: user
+  accepted_at: '2026-12-05T11:37:52+08:00'
+  accepted_revision: 1
+  accepted_artifact: working-tree
+  waivers: []
+  delivered_ref: working-tree
+  closed_at: '2026-12-05T11:42:00+08:00'
+history:
+- from: DRAFT
+  to: ACCEPTANCE
+  by: antigravity-agent
+  at: '2026-12-05T02:21:00+08:00'
+  reason: 修复音乐播放全链路问题并通过全部自动化门禁，等待用户实机试听验收
+  evidence_ref: docs/workflow/evidence/TASK-017.yaml
+- from: ACCEPTANCE
+  to: ACCEPTANCE
+  by: antigravity-agent
+  at: '2026-12-05T02:37:00+08:00'
+  reason: 补充修复用户实测反馈：enterHub 发 game.abort 导致回主页音乐消失，改为 game.abort 不停歌 + game.hub
+    恢复地点 BGM + returnToMainMenu 切回主菜单 BGM
+  evidence_ref: docs/workflow/evidence/TASK-017.yaml
+- from: ACCEPTANCE
+  to: DONE
+  by: user
+  at: '2026-12-05T11:37:52+08:00'
+  reason: 用户实机测试确认音乐播放链路正常，验收通过
+  evidence_ref: docs/workflow/evidence/TASK-017.yaml

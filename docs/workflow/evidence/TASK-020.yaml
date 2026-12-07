@@ -1,0 +1,37 @@
+task_id: TASK-020
+spec_revision: 1
+artifact_ref: 9595ea9+working-tree
+generated_at: '2026-12-05T04:09:23Z'
+profile: story
+checks:
+- acceptance_id: GATE-TEXT
+  method: automated
+  command: python tools/check_text.py
+  exit_code: 0
+  result: PASS
+  evidence_ref: null
+  notes: 文本规范检查通过（25 个剧本）
+- acceptance_id: GATE-DATA
+  method: automated
+  command: python tools/check_data.py
+  exit_code: 0
+  result: PASS
+  evidence_ref: null
+  notes: 数据与剧本完整性检查通过（YAML / 跨表引用 / Hub / 资源 / ADR-0011/0012）
+- acceptance_id: GATE-PYTEST-STORY
+  method: automated
+  command: python -m pytest backend/tests/test_text_spec.py backend/tests/test_date_events.py
+    backend/tests/test_engineering_gates.py -q
+  exit_code: 0
+  result: PASS
+  evidence_ref: null
+  notes: 23 passed in 2.38s
+- acceptance_id: GATE-WORKFLOW
+  method: automated
+  command: python tools/check_workflow.py --check-board
+  exit_code: 0
+  result: PASS
+  evidence_ref: null
+  notes: 工单协议校验通过（20 个工单）
+limitations:
+- 前端组件渲染与真实浏览器 E2E 仍需手工/独立浏览器验证（当前自动化覆盖 store 层与契约层）

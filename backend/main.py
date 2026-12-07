@@ -7,10 +7,12 @@
 from __future__ import annotations
 
 import argparse
-import functools
 import logging
+import os
+import re
 import threading
-from http.server import HTTPServer, SimpleHTTPRequestHandler
+from http import HTTPStatus
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from ws_gateway import serve
@@ -21,18 +23,92 @@ logging.basicConfig(
 )
 logger = logging.getLogger("main")
 
+_RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 
-def start_static_server(resources_dir: Path, port: int) -> HTTPServer:
-    """标准库静态文件服务（resources/ 经 HTTP 提供给前端）。"""
+
+def start_static_server(resources_dir: Path, port: int) -> ThreadingHTTPServer:
+    """多线程静态文件服务（resources/ 经 HTTP 提供给前端，支持音频 HTTP 206 Range 与 CORS）。"""
 
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *args: object, **kwargs: object) -> None:
+            self._range_bounds: tuple[int, int] | None = None
             super().__init__(*args, directory=str(resources_dir), **kwargs)
+
+        def end_headers(self) -> None:
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            super().end_headers()
+
+        def send_head(self):  # type: ignore[override]
+            self._range_bounds = None
+            range_hdr = self.headers.get("Range")
+            if not range_hdr:
+                return super().send_head()
+
+            path = self.translate_path(self.path)
+            if os.path.isdir(path):
+                return super().send_head()
+            try:
+                f = open(path, "rb")
+            except OSError:
+                self.send_error(HTTPStatus.NOT_FOUND, "File not found")
+                return None
+
+            fs = os.fstat(f.fileno())
+            size = fs.st_size
+            m = _RANGE_RE.match(range_hdr.strip())
+            if not m or size == 0:
+                f.close()
+                return super().send_head()
+
+            start_s, end_s = m.groups()
+            if start_s == "" and end_s == "":
+                f.close()
+                self.send_error(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                return None
+            if start_s == "":
+                length = int(end_s)
+                start = max(0, size - length)
+                end = size - 1
+            else:
+                start = int(start_s)
+                end = int(end_s) if end_s else size - 1
+            end = min(end, size - 1)
+            if start >= size or start > end:
+                f.close()
+                self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.end_headers()
+                return None
+
+            self._range_bounds = (start, end)
+            f.seek(start)
+            self.send_response(HTTPStatus.PARTIAL_CONTENT)
+            self.send_header("Content-Type", self.guess_type(path))
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Last-Modified", self.date_time_string(fs.st_mtime))
+            self.end_headers()
+            return f
+
+        def copyfile(self, source, outputfile) -> None:  # type: ignore[override]
+            if self._range_bounds is None:
+                super().copyfile(source, outputfile)
+                return
+            start, end = self._range_bounds
+            remaining = end - start + 1
+            bufsize = 64 * 1024
+            while remaining > 0:
+                chunk = source.read(min(bufsize, remaining))
+                if not chunk:
+                    break
+                outputfile.write(chunk)
+                remaining -= len(chunk)
 
         def log_message(self, fmt: str, *args: object) -> None:  # 静默访问日志
             logger.debug("static: " + fmt, *args)
 
-    server = HTTPServer(("127.0.0.1", port), Handler)
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server

@@ -11,13 +11,23 @@ import json
 import logging
 import random
 import threading
+import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Dict, Optional
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, Optional, Tuple
 
 from engine.api_bridge import STAT_LABELS
-from engine.bootstrap import init_engine, release_companion, sync_companion_location
+from engine.bootstrap import (
+    init_engine,
+    release_companion,
+    release_one_companion,
+    sync_companion_location,
+)
 from engine.companion import (
     COMPANION_MIN_RELATION,
+    PAIR_STATE_LABELS,
     SLEEP_TOGETHER_MIN_RELATION,
     WAKE_DAY_KEY,
     WAKE_TARGET_KEY,
@@ -27,26 +37,66 @@ from engine.script_runner import ScriptAbortedError, UIOutput
 
 logger = logging.getLogger(__name__)
 
+# 角色标签英文 ID → 中文显示名（未登记标签回退原文本）
+CHARACTER_TAG_LABELS: Dict[str, str] = {
+    "main": "主要角色",
+    "playable": "可交互",
+    "shrine_maiden": "巫女",
+    "magician": "魔法使",
+    "human": "人类",
+    "youkai": "妖怪",
+    "fairy": "妖精",
+}
+
+# 睡觉恢复比例：生命与体力按各自最大值的 40% 恢复并封顶
+SLEEP_RECOVERY_RATIO = 0.4
+
+
+def _apply_sleep_recovery(ctx: Any, stamina_penalty: int = 0) -> Tuple[int, int]:
+    """睡觉恢复：若存在惩罚先扣除体力（最低为 0），再按最大值 40% 恢复生命与体力。"""
+    max_hp = ctx.get_player_stat("max_hp", 100)
+    cur_hp = ctx.get_player_stat("hp", max_hp)
+    max_stamina = ctx.get_player_stat("max_stamina", 100)
+    cur_stamina = ctx.get_player_stat("stamina", max_stamina)
+    if stamina_penalty > 0:
+        cur_stamina = max(0, cur_stamina - stamina_penalty)
+    next_hp = min(max_hp, cur_hp + round(max_hp * SLEEP_RECOVERY_RATIO))
+    next_stamina = min(max_stamina, cur_stamina + round(max_stamina * SLEEP_RECOVERY_RATIO))
+    ctx.set_player_stat("hp", next_hp)
+    ctx.set_player_stat("stamina", next_stamina)
+    return next_hp, next_stamina
+
 
 class WSOutput(UIOutput):
     """线程安全的 UI 输出通道：脚本线程 put 队列，asyncio 主循环串行发送。"""
 
     def __init__(self) -> None:
-        self._loop: Optional[asyncio.AbstractEventLoop] = None
-        self._queue: Optional[asyncio.Queue] = None
+        self._target: Optional[Tuple[asyncio.AbstractEventLoop, asyncio.Queue]] = None
 
     def attach(self, loop: asyncio.AbstractEventLoop, queue: asyncio.Queue) -> None:
-        self._loop = loop
-        self._queue = queue
+        self._target = (loop, queue)
+
+    def detach(self) -> None:
+        self._target = None
 
     def send(self, msg: Dict[str, Any]) -> None:
-        loop, queue = self._loop, self._queue
-        if loop is None or queue is None or loop.is_closed() or not loop.is_running():
+        target = self._target
+        if target is None:
+            return
+        loop, queue = target
+        if loop.is_closed() or not loop.is_running():
             # 未挂载 / 循环已停机（测试替身、连接收尾）：直接丢弃。
             # 不能无脑 run_coroutine_threadsafe —— 循环不跑时那个 queue.put
             # 协程永远不会被 await，GC 时刷 RuntimeWarning: coroutine was never awaited。
             return
         asyncio.run_coroutine_threadsafe(queue.put(msg), loop)
+
+
+def _nonneg_int(val: Any) -> int:
+    try:
+        return max(0, int(val))
+    except (ValueError, TypeError):
+        return 0
 
 
 class DialogueRecorder(UIOutput):
@@ -64,6 +114,7 @@ class DialogueRecorder(UIOutput):
         "ui.background_set",
         "ui.character_show", "ui.character_hide",
         "ui.image_show", "ui.image_hide",
+        "ui.cg",
     })
 
     def __init__(self, inner: UIOutput) -> None:
@@ -138,19 +189,35 @@ def _characters_payload(bundle: Any) -> Dict[str, Any]:
     关系阶段：剧本用 data.set_stage 显式设置过就以它为准（突破事件推进），
     否则回退到按好感度推算，兼容还没做突破事件的角色。
     """
+    all_chars = bundle.ctx.get_all_characters()
+    scenes = getattr(bundle, "scenes", None)
     items = []
-    for cid, ch in bundle.ctx.get_all_characters().items():
+    for cid, ch in all_chars.items():
         auto_stage = _relation_stage(ch.relation)
         stage = ch.stage or auto_stage["key"]
         stage_label = next(
             (label for _lo, _hi, label, key in _RELATION_STAGES if key == stage),
             auto_stage["label"],
         )
+        pair_map = bundle.ctx.get_pair_relations_for(cid)
+        pair_relations = [
+            {
+                "char_id": oid,
+                "name": all_chars[oid].name if oid in all_chars else oid,
+                "tolerance": int(pdata["tolerance"]),
+                "state": pdata["state"],
+                "state_label": PAIR_STATE_LABELS.get(pdata["state"], pdata["state"]),
+            }
+            for oid, pdata in sorted(pair_map.items())
+        ]
+        loc_name = scenes.name_of(ch.location) if (scenes and ch.location) else ch.location
+        tag_labels = [CHARACTER_TAG_LABELS.get(t, t) for t in ch.tags]
         items.append({
             "char_id": cid,
             "name": ch.name,
             "title": ch.title,
             "tags": list(ch.tags),
+            "tag_labels": tag_labels,
             "relation": ch.relation,
             "relation_stage": {
                 "key": stage,
@@ -159,7 +226,9 @@ def _characters_payload(bundle: Any) -> Dict[str, Any]:
                 "explicit": bool(ch.stage),
                 "auto_label": auto_stage["label"],
             },
+            "pair_relations": pair_relations,
             "location": ch.location,
+            "location_name": loc_name,
             "stats": ch.stats.to_dict(),
             "flags": ch.flags.to_dict(),
             "extra": dict(ch.extra),
@@ -208,7 +277,7 @@ def _invite_blocked(bundle: Any, char_id: str) -> Optional[str]:
     if not char_id:
         return "没有指定角色"
     ctx = bundle.ctx
-    if ctx.get_companion() == char_id:
+    if ctx.is_companion(char_id):
         return "已经同行"
     ch = ctx.get_character(char_id)
     if ch is None:
@@ -220,54 +289,121 @@ def _invite_blocked(bundle: Any, char_id: str) -> Optional[str]:
     return None
 
 
-def _companion_payload(bundle: Any) -> Optional[Dict[str, Any]]:
-    """同行者信息（Hub 的「同行者」横条用）；没有同行者返回 None。"""
-    ctx = bundle.ctx
-    companion_id = ctx.get_companion()
-    if not companion_id:
-        return None
-    ch = ctx.get_character(companion_id)
+def _companion_entry(bundle: Any, cid: str) -> Optional[Dict[str, Any]]:
+    ch = bundle.ctx.get_character(cid)
     if ch is None:
         return None
     book = getattr(bundle, "companions", None)
     return {
-        "char_id": companion_id,
+        "char_id": cid,
         "name": ch.name,
         "relation": ch.relation,
         "location": ch.location,
-        # 没有台词时前端不弹气泡（点击给提示），避免空白气泡
-        "has_greetings": bool(book.has_lines(companion_id)) if book else False,
+        "has_greetings": bool(book.has_lines(cid)) if book else False,
     }
 
 
-def _mark_wake_target(bundle: Any, char_id: str) -> None:
-    """同寝后给「第二天早晨」开一张强制叫醒票（ADR-0013）。
+def _companions_payload(bundle: Any) -> list[Dict[str, Any]]:
+    out: list[Dict[str, Any]] = []
+    for cid in bundle.ctx.get_companions():
+        entry = _companion_entry(bundle, cid)
+        if entry is not None:
+            out.append(entry)
+    return out
 
-    剧本读 daily.wake_target / wake_day：命中就跳过概率判定与好感门槛。
-    天数写死为"明天"，所以票过期自动失效，不需要清理逻辑。
-    """
-    bundle.ctx.set_global_flag("daily", WAKE_TARGET_KEY, char_id)
+
+def _companion_payload(bundle: Any) -> Optional[Dict[str, Any]]:
+    """主同行者信息（向后兼容旧字段 `companion`）；没有同行者返回 None。"""
+    items = _companions_payload(bundle)
+    return items[0] if items else None
+
+
+def _mark_wake_targets(bundle: Any, char_ids: list[str]) -> None:
+    """同寝后给「第二天早晨」记录留宿名单（兼容单角色 wake_target 与多人 wake_targets）。"""
+    unique: list[str] = []
+    for cid in char_ids:
+        s = str(cid or "").strip()
+        if s and s not in unique:
+            unique.append(s)
+    if not unique:
+        return
     bundle.ctx.set_global_flag("daily", WAKE_DAY_KEY, bundle.ctx.get_day() + 1)
+    bundle.ctx.set_global_flag("daily", "wake_targets", ",".join(unique))
+    bundle.ctx.set_global_flag("daily", WAKE_TARGET_KEY, unique[0] if len(unique) == 1 else "")
+
+
+def _mark_wake_target(bundle: Any, char_id: str) -> None:
+    """单人同寝兼容入口，转发到 _mark_wake_targets。"""
+    _mark_wake_targets(bundle, [char_id])
 
 
 def _sleep_together_state(bundle: Any) -> Dict[str, Any]:
-    """「与她同寝」是否可用：需要同行者 + 能睡觉 + 恋爱档好感。"""
+    """「与她同寝 / 同时入寝」是否可用：需至少 1 名同行者达到恋爱档好感 + 当前地点可睡觉。"""
     ctx = bundle.ctx
-    companion_id = ctx.get_companion()
+    companions = ctx.get_companions()
     scenes = getattr(bundle, "scenes", None)
-    if not companion_id:
-        return {"ok": False, "char": None, "reason": "没有同行者"}
+    if not companions:
+        return {"ok": False, "char": None, "chars": [], "multi": False, "reason": "没有同行者"}
     current = ctx.get_location()
     if scenes is None or not scenes.can_sleep(current, ctx):
-        return {"ok": False, "char": companion_id,
-                "reason": f"{scenes.name_of(current) if scenes else '这里'}睡不着"}
-    relation = ctx.get_character_relation(companion_id)
-    if relation < SLEEP_TOGETHER_MIN_RELATION:
-        return {"ok": False, "char": companion_id,
-                "reason": f"好感不足（{relation}/{SLEEP_TOGETHER_MIN_RELATION}）"}
-    ch = ctx.get_character(companion_id)
-    return {"ok": True, "char": companion_id, "name": ch.name if ch else companion_id,
-            "reason": None}
+        return {
+            "ok": False,
+            "char": companions[0],
+            "chars": companions,
+            "multi": len(companions) >= 2,
+            "reason": f"{scenes.name_of(current) if scenes else '这里'}睡不着",
+        }
+    eligible: list[str] = []
+    ineligible: list[str] = []
+    eligible_names: list[str] = []
+    for cid in companions:
+        ch = ctx.get_character(cid)
+        cname = ch.name if ch else cid
+        relation = ctx.get_character_relation(cid)
+        if relation >= SLEEP_TOGETHER_MIN_RELATION:
+            eligible.append(cid)
+            eligible_names.append(cname)
+        else:
+            ineligible.append(cid)
+
+    if not eligible:
+        first_cid = companions[0]
+        first_ch = ctx.get_character(first_cid)
+        first_name = first_ch.name if first_ch else first_cid
+        first_rel = ctx.get_character_relation(first_cid)
+        prefix = f"{first_name}" if len(companions) >= 2 else ""
+        return {
+            "ok": False,
+            "char": first_cid,
+            "chars": companions,
+            "multi": len(companions) >= 2,
+            "reason": f"{prefix}好感不足（{first_rel}/{SLEEP_TOGETHER_MIN_RELATION}）",
+        }
+
+    if len(eligible) >= 2:
+        c1, c2 = eligible[0], eligible[1]
+        p_state = ctx.get_pair_state(c1, c2)
+        p_tol = ctx.get_pair_tolerance(c1, c2)
+        return {
+            "ok": True,
+            "char": c1,
+            "chars": eligible,
+            "ineligible": ineligible,
+            "multi": True,
+            "name": "、".join(eligible_names),
+            "pair_state": p_state,
+            "pair_tolerance": p_tol,
+            "reason": None,
+        }
+    return {
+        "ok": True,
+        "char": eligible[0],
+        "chars": eligible,
+        "ineligible": ineligible,
+        "multi": False,
+        "name": eligible_names[0],
+        "reason": None,
+    }
 
 
 def _hub_payload(bundle: Any) -> Dict[str, Any]:
@@ -303,23 +439,25 @@ def _hub_payload(bundle: Any) -> Dict[str, Any]:
         "adjacent": scenes.reachable(scene_id) if scenes else [],
     }
 
-    companion_id = bundle.ctx.get_companion()
+    companions = bundle.ctx.get_companions()
 
     # 只显示与玩家同场景的角色
     chars = []
     for cid, ch in bundle.ctx.get_all_characters().items():
         if ch.location != scene_id:
             continue
+        is_comp = cid in companions
         chars.append({
             "char_id": cid, "name": ch.name, "relation": ch.relation,
             "location": ch.location,
-            "companion": cid == companion_id,
+            "companion": is_comp,
             # None = 可以邀请；字符串 = 为什么不能邀请（前端置灰提示）
-            "invite_reason": None if cid == companion_id else _invite_blocked(bundle, cid),
+            "invite_reason": None if is_comp else _invite_blocked(bundle, cid),
         })
 
     stamina = bundle.ctx.get_player_stat("stamina", 0)
     items = []
+    scene_actions = []
     for btn in getattr(bundle, "hub_buttons", None) or []:
         # ── 隐藏类条件 ──
         hide_flag = getattr(btn, "hide_flag", None)
@@ -331,9 +469,20 @@ def _hub_payload(bundle: Any) -> Dict[str, Any]:
             ns, _, key = str(btn.require_flag).partition(".")
             if not bundle.ctx.get_global_flag(ns, key, False):
                 continue
-        if btn.require_relation is not None:
-            if bundle.ctx.get_character_relation(btn.char) < btn.require_relation:
+        req_scenes = getattr(btn, "require_scene", None) or []
+        if req_scenes and scene_id not in req_scenes:
+            continue
+        req_comp = getattr(btn, "require_companion", None)
+        if req_comp is False and companions:
+            continue
+        if req_comp is True:
+            if btn.char:
+                if btn.char not in companions:
+                    continue
+            elif not companions:
                 continue
+        if isinstance(req_comp, list) and any(rc not in companions for rc in req_comp):
+            continue
         # 时段 / 天数条件（不满足同样隐藏）
         req_time = getattr(btn, "require_time", "")
         if req_time and bundle.ctx.get_time_of_day().value != req_time:
@@ -342,10 +491,14 @@ def _hub_payload(bundle: Any) -> Dict[str, Any]:
         if req_day and bundle.ctx.get_day() < req_day:
             continue
 
-        # 角色必须在当前场景
-        char_state = bundle.ctx.get_character(btn.char)
-        if char_state is None or char_state.location != scene_id:
-            continue
+        if btn.char:
+            if btn.require_relation is not None:
+                if bundle.ctx.get_character_relation(btn.char) < btn.require_relation:
+                    continue
+            # 角色必须在当前场景
+            char_state = bundle.ctx.get_character(btn.char)
+            if char_state is None or char_state.location != scene_id:
+                continue
 
         # ── 变灰类条件 ──
         available, reason = _button_state(bundle, btn, stamina)
@@ -355,10 +508,14 @@ def _hub_payload(bundle: Any) -> Dict[str, Any]:
         d["reason"] = reason
         d["used_today"] = _action_used(bundle, btn.event) if btn.daily_limit else None
         # 约会按钮：她是否就在你身边（前端在主角行动栏加「同行」标记）
-        d["with_companion"] = bool(companion_id) and companion_id == btn.char
-        items.append(d)
+        d["with_companion"] = bool(btn.char) and (btn.char in companions)
+        if btn.char:
+            items.append(d)
+        else:
+            scene_actions.append(d)
 
     items.sort(key=lambda b: (b["char"], b["order"]))
+    scene_actions.sort(key=lambda b: (b["order"], b["event"]))
     chars.sort(key=lambda c: c["char_id"])
 
     # 本地点可发起的约会：**必须带着她**（同行者）+ date_scene 指向当前地点。
@@ -368,7 +525,7 @@ def _hub_payload(bundle: Any) -> Dict[str, Any]:
         for b in items
         if b.get("date_scene")
         and b["date_scene"] == scene_id
-        and companion_id == b["char"]
+        and b["char"] in companions
     ]
     dates.sort(key=lambda b: b["order"])
 
@@ -376,8 +533,10 @@ def _hub_payload(bundle: Any) -> Dict[str, Any]:
         "scene": scene_info,
         "characters": chars,
         "buttons": items,
+        "scene_actions": scene_actions,
         "dates": dates,
         "companion": _companion_payload(bundle),
+        "companions": _companions_payload(bundle),
         "sleep_together": _sleep_together_state(bundle),
         "rules": {
             "companion_min_relation": COMPANION_MIN_RELATION,
@@ -406,8 +565,9 @@ def _send_background(bundle: Any, output: UIOutput, scene_id: str) -> None:
 
 
 def _send_scene_music(bundle: Any, output: UIOutput, scene_id: str) -> None:
-    """按地点推 BGM（实现见 scenes.push_scene_music，剧本移动时也走同一处）。"""
-    push_scene_music(output, getattr(bundle, "scenes", None), scene_id)
+    """按地点与时段推 BGM（实现见 scenes.push_scene_music，剧本移动/进 Hub 也走同一处）。"""
+    tod = bundle.ctx.get_time_of_day().value if getattr(bundle, "ctx", None) else None
+    push_scene_music(output, getattr(bundle, "scenes", None), scene_id, time_of_day=tod)
 
 
 def _apply_use_effects(bundle: Any, item: Any) -> list[str]:
@@ -530,13 +690,56 @@ def handle_gift(bundle: Any, output: UIOutput, payload: Dict[str, Any]) -> None:
     })
     bundle.api._push_status()
     output.send({"type": "gift.result", "payload": {
-        "ok": True, "char": char_id, "item": item_id,
+        "ok": True, "char": char_id, "item": item_id, "name": item_name,
         "gain": gain, "relation": new_rel, "liked": liked,
         "gift_used": used + gain if budgeted else used,
         "gift_cap": GIFT_DAILY_CAP,
     }})
     _send_characters(bundle, output)
     _send_hub(bundle, output)
+
+
+# 断线重连暂存会话（session_id → _SessionState）；未发送 session.hello 的连接退化为旧行为。
+SESSION_TTL_SEC = 1800.0
+
+
+@dataclass
+class _SessionState:
+    session_id: str
+    saves_dir: str
+    bundle: Any
+    recorder: DialogueRecorder
+    output: WSOutput
+    executor: ThreadPoolExecutor
+    persistent: bool = False
+    started: bool = False
+    in_narrative: bool = False
+    active_event: str = ""
+    event_finished: bool = False
+    sender_task: Optional[asyncio.Task] = None
+    disconnected_at: Optional[float] = None
+    active_conn: str = ""
+    max_morning_events: int = 2
+
+
+_SESSIONS: Dict[str, _SessionState] = {}
+
+
+def _session_key(saves_dir: str, session_id: str) -> str:
+    return f"{Path(saves_dir).resolve()}::{session_id}"
+
+
+def _prune_expired_sessions() -> None:
+    now = time.monotonic()
+    expired = [
+        k for k, st in _SESSIONS.items()
+        if st.disconnected_at is not None and (now - st.disconnected_at) > SESSION_TTL_SEC
+    ]
+    for k in expired:
+        st = _SESSIONS.pop(k, None)
+        if st is not None:
+            st.bundle.scheduler.stop_all()
+            st.executor.shutdown(wait=False)
 
 
 async def handle_connection(
@@ -546,7 +749,7 @@ async def handle_connection(
     saves_dir: str = "saves",
     debug_mode: bool = False,
 ) -> None:
-    """单个 WS 连接的会话生命周期。"""
+    """单个 WS 连接的会话生命周期（支持 session.hello 断线/刷新重连恢复）。"""
     loop = asyncio.get_running_loop()
     output = WSOutput()
     queue: asyncio.Queue = asyncio.Queue()
@@ -556,7 +759,7 @@ async def handle_connection(
     # 对话快照记录器（包装 output；控制类消息不进快照）
     recorder = DialogueRecorder(output)
 
-    # 每连接独立引擎实例（会话隔离）
+    # 每连接初始实例（若 session.hello 命中已暂存的活跃会话，会无缝接管旧实例并销毁此临时实例）
     bundle = init_engine(recorder, scripts_dir=scripts_dir,
                          characters_dir=characters_dir, saves_dir=saves_dir,
                          debug_mode=debug_mode)
@@ -565,6 +768,17 @@ async def handle_connection(
     # 关键：不 await —— 脚本会在 ask_choice 挂起等待输入，主循环必须继续
     # 接收 choice.made 才能 resolve_wait 恢复脚本。
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="game")
+    conn_token = uuid.uuid4().hex
+    session = _SessionState(
+        session_id="",
+        saves_dir=saves_dir,
+        bundle=bundle,
+        recorder=recorder,
+        output=output,
+        executor=executor,
+        sender_task=sender_task,
+        active_conn=conn_token,
+    )
     active_game: Optional[Any] = None
 
     async for raw in websocket:
@@ -576,12 +790,77 @@ async def handle_connection(
         mtype = msg.get("type", "")
         payload = msg.get("payload") or {}
 
-        if mtype == "game.start":
+        if mtype == "session.hello":
+            _prune_expired_sessions()
+            req_sid = str(payload.get("session_id", "") or "").strip()[:64]
+            if not req_sid:
+                req_sid = uuid.uuid4().hex
+            skey = _session_key(saves_dir, req_sid)
+            existing = _SESSIONS.get(skey)
+            if existing is not None and existing is not session and existing.started:
+                # 丢弃新连接刚建的空白实例，恢复先前的局内实例
+                bundle.scheduler.stop_all()
+                executor.shutdown(wait=False)
+                if existing.sender_task is not None and not existing.sender_task.done():
+                    existing.sender_task.cancel()
+                session = existing
+                bundle = existing.bundle
+                recorder = existing.recorder
+                output = existing.output
+                executor = existing.executor
+                session.active_conn = conn_token
+                session.persistent = True
+                session.disconnected_at = None
+                session.sender_task = sender_task
+                output.attach(loop, queue)
+
+                pending_prompt = bundle.scheduler.get_pending_prompt()
+                mode = "game" if (session.in_narrative or pending_prompt is not None) else "hub"
+                output.send({
+                    "type": "session.ready",
+                    "payload": {
+                        "session_id": req_sid,
+                        "resumed": True,
+                        "mode": mode,
+                        "dialogue": recorder.snapshot() if mode == "game" else [],
+                        "pending_prompt": pending_prompt,
+                        "active_event": session.active_event,
+                        "event_finished": session.event_finished,
+                    },
+                })
+                _send_saves_list(bundle, output)
+                bundle.api._push_status()
+                _send_characters(bundle, output)
+                _send_hub(bundle, output)
+                if mode == "hub":
+                    _send_background(bundle, output, bundle.ctx.get_location())
+            else:
+                session.session_id = req_sid
+                session.active_conn = conn_token
+                session.persistent = True
+                session.disconnected_at = None
+                _SESSIONS[skey] = session
+                output.send({
+                    "type": "session.ready",
+                    "payload": {
+                        "session_id": req_sid,
+                        "resumed": False,
+                        "mode": "main_menu",
+                    },
+                })
+        elif mtype == "game.start":
             # 总是硬重置：reset_game 内部 stop_all 中止上一局挂起脚本
             from engine.bootstrap import reset_game
 
+            session.started = True
+            session.in_narrative = True
+            session.active_event = "on_game_start"
+            session.event_finished = False
+            cur_session = session
+
             def start_new() -> None:
                 reset_game(bundle)
+                bundle.ctx.set_global_flag("pref", "max_morning_events", session.max_morning_events)
                 recorder.begin()
                 bundle.bus.emit("on_game_start")
 
@@ -589,6 +868,7 @@ async def handle_connection(
 
             def _on_intro_done(_fut: Any) -> None:
                 # 序章（on_game_start）播完 → 通知前端回 Hub
+                cur_session.event_finished = True
                 output.send({"type": "event.done", "payload": {"event": "on_game_start"}})
                 _send_hub(bundle, output)
 
@@ -600,7 +880,14 @@ async def handle_connection(
             # 注意：此处不推 hub —— reset_game 还在 executor 里跑，角色尚未载入，
             # 现在推会得到空角色列表。由 _on_intro_done（序章播完）统一推送。
         elif mtype == "game.abort":
-            # 返回主菜单：中止挂起脚本，释放单 worker executor（否则下次 game.start 排队卡死）
+            # 返回主菜单或从对话退回 Hub：中止挂起脚本，释放单 worker executor。
+            # 注意：enterHub() 也会发 game.abort，此处不得推 audio.music_stop（否则返回 Hub 会把音乐关掉）；
+            # 返回主菜单的 BGM 切换由前端 returnToMainMenu() 负责。
+            if payload.get("to_menu"):
+                session.started = False
+            session.in_narrative = False
+            session.active_event = ""
+            session.event_finished = False
             bundle.scheduler.stop_all()
             bundle.scheduler.reset_abort()
         elif mtype == "game.day_advance":
@@ -610,6 +897,12 @@ async def handle_connection(
                 output.send({"type": "day.result",
                              "payload": {"ok": False, "reason": blocked}})
             else:
+                session.started = True
+                session.in_narrative = True
+                session.active_event = "day_advance"
+                session.event_finished = False
+                cur_session = session
+
                 def advance() -> None:
                     recorder.begin()
                     bundle.ctx.set_day(bundle.ctx.get_day() + 1)
@@ -621,7 +914,9 @@ async def handle_connection(
                                  "payload": {"ok": True, "day": bundle.ctx.get_day()}})
                     bundle.bus.emit("on_day_end")
                     bundle.bus.emit("on_day_begin")
+                    bundle.api.flush_due_days()
                     # 日常事件全部结束 → 通知前端回 Hub 并刷新
+                    cur_session.event_finished = True
                     output.send({"type": "event.done", "payload": {"event": "day_advance"}})
                     _send_hub(bundle, output)
                     _send_characters(bundle, output)
@@ -647,16 +942,28 @@ async def handle_connection(
                         bundle.ctx.modify_player_stat("stamina", -btn.stamina_cost)
                     if getattr(btn, "daily_limit", 0):
                         _mark_action_used(bundle, event_name)
-                    # 角色行动消耗一个时段（移动/购物/查看信息不耗时）
-                    _spend_time(bundle)
+                    # 角色行动消耗一个时段（移动/购物/查看信息或声明 no_time_cost 不耗时）
+                    if not getattr(btn, "no_time_cost", False):
+                        _spend_time(bundle)
                     bundle.api._push_status()
                 recorder.begin()
+                session.started = True
+                session.in_narrative = True
+                session.active_event = event_name
+                session.event_finished = False
+                cur_session = session
 
                 def run_event() -> None:
                     try:
-                        bundle.bus.emit(event_name)
+                        if event_name == "custom:run_selftest":
+                            bundle.bus.emit(event_name)
+                        else:
+                            ep = bundle.api.begin_event_step()
+                            bundle.bus.emit(event_name)
+                            bundle.api.flush_after_events(ep)
                     finally:
                         # 剧本（含阻塞交互）结束 → 通知前端回 Hub 并刷新按钮可用性
+                        cur_session.event_finished = True
                         output.send({"type": "event.done",
                                      "payload": {"event": event_name}})
                         _send_hub(bundle, output)
@@ -694,6 +1001,11 @@ async def handle_connection(
                                          "reason": None if ok else "读取存档失败",
                                          "dialogue": bundle.save_manager._last_dialogue}})
                 if ok:
+                    session.started = True
+                    session.in_narrative = bool(bundle.save_manager._last_dialogue)
+                    session.active_event = ""
+                    session.event_finished = True
+                    bundle.ctx.set_global_flag("pref", "max_morning_events", session.max_morning_events)
                     # 读档可能换了地点：同行者跟着档里的位置走
                     sync_companion_location(bundle)
                     _send_background(bundle, output, bundle.ctx.get_location())
@@ -724,13 +1036,26 @@ async def handle_connection(
                                          "reason": None if ok else "读取存档失败",
                                          "dialogue": bundle.save_manager._last_dialogue}})
                 if ok:
+                    session.started = True
+                    session.in_narrative = bool(bundle.save_manager._last_dialogue)
+                    session.active_event = ""
+                    session.event_finished = True
+                    bundle.ctx.set_global_flag("pref", "max_morning_events", session.max_morning_events)
+                    sync_companion_location(bundle)
+                    _send_background(bundle, output, bundle.ctx.get_location())
                     bundle.api._push_status()
         elif mtype == "game.hub":
-            # 前端进入 Hub 时拉取：角色卡片 + 行动按钮 + 可用性。
+            # 前端进入 Hub 时拉取：角色卡片 + 行动按钮 + 可用性，并恢复当前地点 BGM
+            # （事件专用曲结束后回 Hub 自动切回地点曲；同名曲目由前端去重，不会重头播）。
             # 同时清空对话快照 —— Hub 是"没有对话"的状态，此时存档不应
             # 记录上一个事件的对话（否则读档会莫名重放旧剧情）。
+            session.started = True
+            session.in_narrative = False
+            session.active_event = ""
+            session.event_finished = False
             recorder.begin()
             _send_hub(bundle, output)
+            _send_scene_music(bundle, output, bundle.ctx.get_location())
         elif mtype == "game.move":
             target = str(payload.get("scene", ""))
             scenes = getattr(bundle, "scenes", None)
@@ -769,36 +1094,221 @@ async def handle_connection(
         elif mtype == "game.sleep":
             scenes = getattr(bundle, "scenes", None)
             current = bundle.ctx.get_location()
-            together_with = ""
-            # 「与她同寝」：只有同行者 + 可睡觉地点 + 恋爱档好感才允许
+            together_chars: list[str] = []
+            # 「与她同寝 / 同时入寝」：需全员达到恋爱档好感 + 当前地点可睡觉
             if payload.get("together"):
                 state = _sleep_together_state(bundle)
                 if not state["ok"]:
                     output.send({"type": "sleep.result",
                                  "payload": {"ok": False, "together": True,
                                              "reason": state["reason"]}})
-                    return
-                together_with = str(state["char"])
+                    continue
+                together_chars = list(state.get("chars") or [])
             if scenes is None or not scenes.can_sleep(current, bundle.ctx):
                 output.send({"type": "sleep.result",
                              "payload": {"ok": False,
                                          "reason": f"{scenes.name_of(current) if scenes else '这里'}睡不着"}})
             else:
-                def do_sleep(together: str = "") -> None:
+                session.started = True
+                session.in_narrative = True
+                session.active_event = "day_advance"
+                session.event_finished = False
+                cur_session = session
+
+                def _char_color(cid: str) -> str:
+                    return "pink" if cid == "reimu" else ("orange" if cid == "marisa" else "white")
+
+                def _do_sleep_body(together_list: list[str]) -> None:
                     recorder.begin()
-                    if together:
-                        # 同寝：她留下过夜，并给第二天早晨开一张"百分百叫醒"的票
-                        _mark_wake_target(bundle, together)
-                    else:
-                        # 普通睡觉：同行者各自回家（避免"永久黏着"）
-                        release_companion(bundle)
-                    # 睡觉恢复体力（上限封顶）
-                    max_stamina = bundle.ctx.get_player_stat("max_stamina", 100)
-                    bundle.ctx.set_player_stat("stamina", max_stamina)
-                    bundle.api._push_status()
-                    # 先回执：前端据此切到叙事界面（下一天可能有早晨事件要播）
+                    all_comps = bundle.ctx.get_companions()
+                    parted_ids = [cid for cid in all_comps if cid not in together_list]
+                    bg = scenes.background_of(current) if scenes else ""
+                    # 先回执：前端据此切到叙事界面
                     output.send({"type": "sleep.result",
-                                 "payload": {"ok": True, "together": bool(together)}})
+                                 "payload": {"ok": True, "together": bool(together_list)}})
+
+                    stamina_penalty = 0
+
+                    if parted_ids:
+                        if bg:
+                            output.send({"type": "ui.background_set",
+                                         "payload": {"name": bg, "transition": "fade"}})
+                        book = getattr(bundle, "companions", None)
+                        cm = getattr(bundle, "character_model", None)
+                        all_home = True
+                        positions = ["center"] if len(parted_ids) == 1 else ["left", "right"]
+                        for idx, pid in enumerate(parted_ids):
+                            pch = bundle.ctx.get_character(pid)
+                            pname = pch.name if pch else pid
+                            tpl = cm.get_template(pid) if cm else None
+                            phome = getattr(tpl, "base_location", "") if tpl else ""
+                            if phome != current:
+                                all_home = False
+                            output.send({"type": "ui.character_show",
+                                         "payload": {"char_id": pid,
+                                                     "expression": "normal",
+                                                     "position": positions[idx] if idx < len(positions) else "center"}})
+                            parting = book.pick_sleep_parting(pid) if book else None
+                            line = parting or "那我先回去了，明天见。"
+                            output.send({"type": "ui.text",
+                                         "payload": {"text": f"{pname}：{line}",
+                                                     "color": _char_color(pid), "bold": False}})
+                        if together_list:
+                            narration = (
+                                "目送暂时不便留宿的她离开后，屋里只剩下陪你过夜的人。"
+                                if len(parted_ids) == 1
+                                else "目送她们各自回去后，屋里只剩下留下来陪你的人。"
+                            )
+                            choice_label = "目送道别"
+                        else:
+                            narration = ("目送她们回屋歇下后，你也熄灯入睡。"
+                                         if (len(parted_ids) > 1 and all_home)
+                                         else ("目送她回屋歇下后，你也熄灯入睡。"
+                                               if all_home
+                                               else "目送她们离开后，你关好门熄灯睡下。"
+                                               if len(parted_ids) > 1
+                                               else "目送她离开后，你关好门熄灯睡下。"))
+                            choice_label = "道别入睡"
+                        output.send({"type": "ui.text",
+                                     "payload": {"text": narration,
+                                                 "color": "white", "bold": False}})
+                        bundle.scheduler.ask_choice([choice_label])
+                        output.send({"type": "ui.clear", "payload": {}})
+                        for pid in parted_ids:
+                            output.send({"type": "ui.character_hide",
+                                         "payload": {"char_id": pid}})
+                            release_one_companion(bundle, pid)
+
+                    if len(together_list) == 1:
+                        # 单人同寝：她留下过夜，第二天早晨强制叫醒
+                        _mark_wake_targets(bundle, [together_list[0]])
+                    elif len(together_list) >= 2:
+                        # 多人同时入寝：按角色间容忍度/关系状态决定走直接共寝还是修罗场 QTE
+                        c1, c2 = together_list[0], together_list[1]
+                        ch1 = bundle.ctx.get_character(c1)
+                        ch2 = bundle.ctx.get_character(c2)
+                        n1 = ch1.name if ch1 else c1
+                        n2 = ch2.name if ch2 else c2
+                        p_state = bundle.ctx.get_pair_state(c1, c2)
+                        p_tol = bundle.ctx.get_pair_tolerance(c1, c2)
+                        if bg:
+                            output.send({"type": "ui.background_set",
+                                         "payload": {"name": bg, "transition": "fade"}})
+                        output.send({"type": "ui.character_show",
+                                     "payload": {"char_id": c1, "expression": "normal", "position": "left"}})
+                        output.send({"type": "ui.character_show",
+                                     "payload": {"char_id": c2, "expression": "normal", "position": "right"}})
+
+                        if p_state == "harmonious":
+                            output.send({"type": "ui.text",
+                                         "payload": {"text": f"{n1}：今晚挤一挤倒也暖和，别抢被子就行。",
+                                                     "color": _char_color(c1), "bold": False}})
+                            output.send({"type": "ui.text",
+                                         "payload": {"text": f"{n2}：少啰嗦啦，快躺下吧！",
+                                                     "color": _char_color(c2), "bold": False}})
+                            output.send({"type": "ui.text",
+                                         "payload": {"text": "灯灭之后屋里安静下来，两边的呼吸都近在咫尺。",
+                                                     "color": "white", "bold": False}})
+                            bundle.scheduler.ask_choice(["一起入睡"])
+                            _mark_wake_targets(bundle, together_list)
+                        else:
+                            output.send({"type": "ui.text",
+                                         "payload": {"text": f"{n1}：等一下——她怎么也站在这儿？",
+                                                     "color": _char_color(c1), "bold": False}})
+                            output.send({"type": "ui.text",
+                                         "payload": {"text": f"{n2}：喂，今晚到底留谁啊？",
+                                                     "color": _char_color(c2), "bold": False}})
+                            output.send({"type": "ui.text",
+                                         "payload": {"text": "屋里的空气瞬间绷紧，必须立刻妥善作答。",
+                                                     "color": "white", "bold": False}})
+                            bundle.scheduler.ask_choice(["深吸一口气，开口圆场"])
+                            qte_res = bundle.scheduler.ask_minigame("sleep_qte", {
+                                "chars": [{"id": c1, "name": n1}, {"id": c2, "name": n2}],
+                                "state": p_state,
+                                "tolerance": p_tol,
+                                "time_limit_ms": 5500 if p_state == "wary" else 9500,
+                            })
+                            if not isinstance(qte_res, dict):
+                                qte_res = {}
+                            wrong = _nonneg_int(qte_res.get("wrong", 0))
+                            bias_a = _nonneg_int(qte_res.get("bias_a", 0))
+                            bias_b = _nonneg_int(qte_res.get("bias_b", 0))
+                            cancelled = bool(qte_res.get("cancelled", False))
+
+                            is_penalty = cancelled or wrong >= 2 or (
+                                p_state == "wary" and wrong >= 1 and bias_a == bias_b
+                            )
+                            if is_penalty:
+                                output.send({"type": "ui.text",
+                                             "payload": {"text": f"{n1}：……行了，你自己睡吧。",
+                                                         "color": _char_color(c1), "bold": False}})
+                                output.send({"type": "ui.text",
+                                             "payload": {"text": f"{n2}：切，真没意思，我也走了！",
+                                                         "color": _char_color(c2), "bold": False}})
+                                output.send({"type": "ui.text",
+                                             "payload": {"text": "两扇门先后被合上，折腾一通后你疲惫地倒在床上。",
+                                                         "color": "white", "bold": False}})
+                                bundle.ctx.modify_pair_tolerance(c1, c2, -5)
+                                stamina_penalty = 30
+                                output.send({"type": "ui.text",
+                                             "payload": {"text": "（安抚体力 -30　默契 -5；随眠恢复 40% 生命与体力）",
+                                                         "color": "gray", "bold": False}})
+                                release_companion(bundle)
+                                bundle.scheduler.ask_choice(["独自入睡"])
+                            elif bias_a != bias_b:
+                                stay_id, leave_id = (c1, c2) if bias_a > bias_b else (c2, c1)
+                                stay_name = n1 if stay_id == c1 else n2
+                                leave_name = n2 if stay_id == c1 else n1
+                                output.send({"type": "ui.text",
+                                             "payload": {"text": f"{leave_name}：算了，我不在这儿碍眼，明天见。",
+                                                         "color": _char_color(leave_id), "bold": False}})
+                                output.send({"type": "ui.text",
+                                             "payload": {"text": f"{stay_name}：……别管她了。关灯吧。",
+                                                         "color": _char_color(stay_id), "bold": False}})
+                                bundle.ctx.modify_character_relation(stay_id, 10)
+                                new_tol = bundle.ctx.modify_pair_tolerance(c1, c2, 10)
+                                output.send({"type": "ui.text",
+                                             "payload": {"text": f"（{stay_name}好感 +10　角色间容忍度 {new_tol}）",
+                                                         "color": "gray", "bold": False}})
+                                for cid in list(together_list):
+                                    if cid != stay_id:
+                                        release_one_companion(bundle, cid)
+                                _mark_wake_targets(bundle, [stay_id])
+                                bundle.scheduler.ask_choice(["熄灯入睡"])
+                            elif p_state == "tolerant":
+                                new_tol = bundle.ctx.modify_pair_tolerance(c1, c2, 45)
+                                output.send({"type": "ui.text",
+                                             "payload": {"text": f"{n1}：……只此一次，别乱动。",
+                                                         "color": _char_color(c1), "bold": False}})
+                                output.send({"type": "ui.text",
+                                             "payload": {"text": f"{n2}：哼，那我就勉强留下来看着你吧。",
+                                                         "color": _char_color(c2), "bold": False}})
+                                output.send({"type": "ui.text",
+                                             "payload": {"text": f"（双方容忍度 +45 → {new_tol}）",
+                                                         "color": "gray", "bold": False}})
+                                _mark_wake_targets(bundle, together_list)
+                                bundle.scheduler.ask_choice(["熄灯入睡"])
+                            else:
+                                new_tol = bundle.ctx.modify_pair_tolerance(c1, c2, 40)
+                                output.send({"type": "ui.text",
+                                             "payload": {"text": f"{n1}：今晚就算了，各自回去休息吧。",
+                                                         "color": _char_color(c1), "bold": False}})
+                                output.send({"type": "ui.text",
+                                             "payload": {"text": f"{n2}：行吧，看在你好好圆场的份上，明天见。",
+                                                         "color": _char_color(c2), "bold": False}})
+                                output.send({"type": "ui.text",
+                                             "payload": {"text": f"（双方容忍度 +40 → {new_tol}）",
+                                                         "color": "gray", "bold": False}})
+                                release_companion(bundle)
+                                bundle.scheduler.ask_choice(["道别入睡"])
+
+                        output.send({"type": "ui.clear", "payload": {}})
+                        output.send({"type": "ui.character_hide", "payload": {"char_id": c1}})
+                        output.send({"type": "ui.character_hide", "payload": {"char_id": c2}})
+
+                    # 睡觉结算：若存在惩罚先扣体力再恢复最大值的 40%（生命与体力同步恢复）
+                    _apply_sleep_recovery(bundle.ctx, stamina_penalty=stamina_penalty)
+                    bundle.api._push_status()
                     bundle.bus.emit("on_day_end")
                     # 推进一天 + 重置时段
                     bundle.ctx.set_day(bundle.ctx.get_day() + 1)
@@ -809,11 +1319,25 @@ async def handle_connection(
                     # 因此 event.done 必须放在后面 —— 玩家答完才会执行到这里，
                     # 前端才知道"这一天的事件播完了，可以返回 Hub"。
                     bundle.bus.emit("on_day_begin")
+                    bundle.api.flush_due_days()
+                    cur_session.event_finished = True
                     output.send({"type": "event.done",
                                  "payload": {"event": "day_advance"}})
                     # 不在这里推 hub：前端返回 Hub 时会主动拉（此刻数据可能已变）
 
-                sleep_fut = loop.run_in_executor(executor, do_sleep, together_with)
+                def do_sleep(together_list: list[str]) -> None:
+                    try:
+                        _do_sleep_body(together_list)
+                    except ScriptAbortedError:
+                        raise
+                    except Exception:  # noqa: BLE001
+                        logger.exception("睡觉流程异常")
+                        if not cur_session.event_finished:
+                            cur_session.event_finished = True
+                            output.send({"type": "event.done",
+                                         "payload": {"event": "day_advance"}})
+
+                sleep_fut = loop.run_in_executor(executor, do_sleep, together_chars)
                 sleep_fut.add_done_callback(_drain_future)
         elif mtype == "game.inventory":
             catalog = getattr(bundle, "catalog", None)
@@ -863,13 +1387,14 @@ async def handle_connection(
                                          "reason": "背包里没有这么多"}})
             else:
                 it = catalog.item(item_id) if catalog else None
+                item_name = it.name if it else item_id
                 income = int((it.price if it else 0) * SELL_RATIO) * qty
                 bundle.ctx.remove_item(item_id, qty)
                 bundle.ctx.modify_player_stat("money", income)
                 bundle.api._push_status()
                 output.send({"type": "sell.result",
-                             "payload": {"ok": True, "item": item_id, "count": qty,
-                                         "income": income,
+                             "payload": {"ok": True, "item": item_id, "name": item_name,
+                                         "count": qty, "income": income,
                                          "money": bundle.ctx.get_player_stat("money", 0)}})
                 _send_characters(bundle, output)
         elif mtype == "game.use_item":
@@ -916,14 +1441,14 @@ async def handle_connection(
                     bundle.ctx.add_item(item_id, qty)
                     bundle.api._push_status()
                     output.send({"type": "buy.result",
-                                 "payload": {"ok": True, "item": item_id, "count": qty,
-                                             "cost": total,
+                                 "payload": {"ok": True, "item": item_id, "name": it.name,
+                                             "count": qty, "cost": total,
                                              "money": bundle.ctx.get_player_stat("money", 0)}})
                     _send_characters(bundle, output)
         elif mtype == "game.gift":
             handle_gift(bundle, output, payload)
         elif mtype == "game.companion_invite":
-            # 邀请同行（ADR-0013）：门槛 / 同场景 / 已在同行 都在 _invite_blocked 里判
+            # 邀请同行（ADR-0013 / TASK-013 多同行）：门槛 / 同场景 / 已在同行 都在 _invite_blocked 里判
             char_id = str(payload.get("char", ""))
             blocked = _invite_blocked(bundle, char_id)
             if blocked:
@@ -931,19 +1456,37 @@ async def handle_connection(
                              "payload": {"ok": False, "action": "invite",
                                          "char": char_id, "reason": blocked}})
             else:
-                bundle.ctx.set_companion(char_id)
+                bundle.ctx.add_companion(char_id)
                 bundle.ctx.set_character_location(char_id, bundle.ctx.get_location())
                 ch = bundle.ctx.get_character(char_id)
                 output.send({"type": "companion.result", "payload": {
                     "ok": True, "action": "invite", "char": char_id,
                     "name": ch.name if ch else char_id,
                     "companion": _companion_payload(bundle),
+                    "companions": _companions_payload(bundle),
                 }})
                 _send_hub(bundle, output)
                 _send_characters(bundle, output)
         elif mtype == "game.companion_leave":
-            # 结束同行：她回 base_location
-            if not bundle.ctx.get_companion():
+            # 结束同行：传 char 时只放回指定角色，不传时全员回各自 base_location
+            target_char = str(payload.get("char", "") or "").strip()
+            if target_char:
+                if not bundle.ctx.is_companion(target_char):
+                    output.send({"type": "companion.result",
+                                 "payload": {"ok": False, "action": "leave",
+                                             "char": target_char, "reason": "她没跟你在一起"}})
+                else:
+                    ch = bundle.ctx.get_character(target_char)
+                    released = release_one_companion(bundle, target_char)
+                    output.send({"type": "companion.result", "payload": {
+                        "ok": True, "action": "leave", "char": released,
+                        "name": ch.name if ch else released,
+                        "companion": _companion_payload(bundle),
+                        "companions": _companions_payload(bundle),
+                    }})
+                    _send_hub(bundle, output)
+                    _send_characters(bundle, output)
+            elif not bundle.ctx.get_companions():
                 output.send({"type": "companion.result",
                              "payload": {"ok": False, "action": "leave",
                                          "reason": "现在没有同行者"}})
@@ -952,13 +1495,14 @@ async def handle_connection(
                 output.send({"type": "companion.result", "payload": {
                     "ok": True, "action": "leave", "char": released,
                     "companion": _companion_payload(bundle),
+                    "companions": _companions_payload(bundle),
                 }})
                 _send_hub(bundle, output)
                 _send_characters(bundle, output)
         elif mtype == "game.greet":
             # 点同行者头像 → 随机一句招呼（气泡）；台词由剧本/配置提供
             char_id = str(payload.get("char", ""))
-            if bundle.ctx.get_companion() != char_id:
+            if not bundle.ctx.is_companion(char_id):
                 output.send({"type": "companion.result", "payload": {
                     "ok": False, "action": "greet", "char": char_id,
                     "reason": "她没跟你在一起"}})
@@ -1001,12 +1545,33 @@ async def handle_connection(
                 str(msg.get("requestId", "")),
                 result=payload.get("result") if isinstance(payload.get("result"), dict) else {},
             )
+        elif mtype == "game.settings":
+            raw_m = payload.get("max_morning_events", 2)
+            try:
+                val = int(raw_m)
+            except (ValueError, TypeError):
+                val = 2
+            if val < 0:
+                val = 0
+            elif val > 10:
+                val = 10
+            session.max_morning_events = val
+            bundle.ctx.set_global_flag("pref", "max_morning_events", val)
         else:
             logger.debug("未处理消息类型: %s", mtype)
 
-    # 连接关闭：中止挂起的脚本，结束 sender
-    bundle.scheduler.stop_all()
-    executor.shutdown(wait=False)
+    # 连接关闭：仅在当前连接仍是会话所有者时暂存或清理，防止旧连接误摘除已接管的新连接
+    owns = session.active_conn == conn_token
+    if owns and session.persistent and session.started:
+        output.detach()
+        session.disconnected_at = time.monotonic()
+    elif owns:
+        if session.session_id:
+            close_key = _session_key(saves_dir, session.session_id)
+            if _SESSIONS.get(close_key) is session:
+                _SESSIONS.pop(close_key, None)
+        bundle.scheduler.stop_all()
+        executor.shutdown(wait=False)
     sender_task.cancel()
     try:
         await sender_task

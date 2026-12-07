@@ -32,6 +32,25 @@ logger = logging.getLogger(__name__)
 WAKE_TARGET_KEY = "wake_target"
 WAKE_DAY_KEY = "wake_day"
 
+# 角色间容忍度与关系状态阶段（TASK-013：多人同行/同时入寝）
+PAIR_TOLERANT_MIN = 100
+PAIR_HARMONIOUS_MIN = 250
+PAIR_STATES = ("wary", "tolerant", "harmonious")
+PAIR_STATE_LABELS = {
+    "wary": "警惕",
+    "tolerant": "默许",
+    "harmonious": "融洽",
+}
+
+
+def pair_state_for_tolerance(tolerance: int) -> str:
+    """根据容忍度数值推算默认角色间关系状态。"""
+    if tolerance >= PAIR_HARMONIOUS_MIN:
+        return "harmonious"
+    if tolerance >= PAIR_TOLERANT_MIN:
+        return "tolerant"
+    return "wary"
+
 
 class CompanionBook:
     """打招呼台词库：剧本提供优先，配置占位兜底，随机且尽量不连续重复。"""
@@ -40,13 +59,16 @@ class CompanionBook:
         self._scenario: Dict[str, List[str]] = {}
         self._config: Dict[str, List[str]] = {}
         self._last: Dict[str, str] = {}
+        self._sleep_scenario: Dict[str, List[str]] = {}
+        self._sleep_config: Dict[str, List[str]] = {}
+        self._last_sleep: Dict[str, str] = {}
         self.config_path = Path(config_path) if config_path else None
         if self.config_path is not None:
             self.load_config(self.config_path)
 
     # ── 加载 ──────────────────────────────────────────────────
     def load_config(self, path: Path) -> int:
-        """读 Data/config/companion.yaml 的 greet 段（缺失/损坏不阻断启动）。"""
+        """读 Data/config/companion.yaml 的 greet 与 sleep_parting 段（缺失/损坏不阻断启动）。"""
         path = Path(path)
         if not path.exists():
             logger.info("同行者台词配置不存在（点头像不会有气泡）: %s", path)
@@ -58,20 +80,28 @@ class CompanionBook:
         except Exception as exc:  # noqa: BLE001
             logger.warning("同行者台词配置解析失败 %s: %s", path, exc)
             return 0
-        greet = raw.get("greet") if isinstance(raw, dict) else None
-        if not isinstance(greet, dict):
+        if not isinstance(raw, dict):
             return 0
         count = 0
-        for char_id, lines in greet.items():
-            texts = _clean_lines(lines)
-            if texts:
-                self._config[str(char_id)] = texts
-                count += len(texts)
+        greet = raw.get("greet")
+        if isinstance(greet, dict):
+            for char_id, lines in greet.items():
+                texts = _clean_lines(lines)
+                if texts:
+                    self._config[str(char_id)] = texts
+                    count += len(texts)
+        parting = raw.get("sleep_parting")
+        if isinstance(parting, dict):
+            for char_id, lines in parting.items():
+                texts = _clean_lines(lines)
+                if texts:
+                    self._sleep_config[str(char_id)] = texts
+                    count += len(texts)
         logger.info("同行者台词已加载: %d 条（%s）", count, list(self._config))
         return count
 
     def add_scenario_lines(self, char_id: str, lines: Any) -> int:
-        """剧本声明的台词（覆盖配置占位）。"""
+        """剧本声明的打招呼台词（覆盖配置占位）。"""
         texts = _clean_lines(lines)
         if not texts:
             return 0
@@ -79,9 +109,21 @@ class CompanionBook:
         logger.info("剧本提供 %s 的同行者台词 %d 条", char_id, len(texts))
         return len(texts)
 
+    def add_scenario_sleep_lines(self, char_id: str, lines: Any) -> int:
+        """剧本声明的睡前道别台词（覆盖配置占位）。"""
+        texts = _clean_lines(lines)
+        if not texts:
+            return 0
+        self._sleep_scenario[str(char_id)] = texts
+        logger.info("剧本提供 %s 的同行道别台词 %d 条", char_id, len(texts))
+        return len(texts)
+
     # ── 查询 ──────────────────────────────────────────────────
     def lines_for(self, char_id: str) -> List[str]:
         return list(self._scenario.get(char_id) or self._config.get(char_id) or [])
+
+    def sleep_lines_for(self, char_id: str) -> List[str]:
+        return list(self._sleep_scenario.get(char_id) or self._sleep_config.get(char_id) or [])
 
     def source_of(self, char_id: str) -> str:
         """台词来源：scenario / config / none（供调试面板与测试）。"""
@@ -105,6 +147,19 @@ class CompanionBook:
             pool = [x for x in lines if x != self._last.get(char_id)] or lines
             choice = random.choice(pool)
         self._last[char_id] = choice
+        return choice
+
+    def pick_sleep_parting(self, char_id: str) -> Optional[str]:
+        """随机挑一句普通睡觉前的同行道别台词（尽量不连续重复）。"""
+        lines = self.sleep_lines_for(char_id)
+        if not lines:
+            return None
+        if len(lines) == 1:
+            choice = lines[0]
+        else:
+            pool = [x for x in lines if x != self._last_sleep.get(char_id)] or lines
+            choice = random.choice(pool)
+        self._last_sleep[char_id] = choice
         return choice
 
 

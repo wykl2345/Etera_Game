@@ -4,7 +4,7 @@ title: 人工审核已交付文本（原任务板 R-01~R-04）
 type: content
 risk: normal
 priority: high
-status: ACCEPTANCE
+status: DONE
 spec_revision: 1
 spec_ref: null
 objective: 用户对 5 篇日常小事件（daily_tea/saisen/leaves/past/sick）、5 篇约会目的地开篇改写、同寝叫醒文案、同行者
@@ -68,7 +68,7 @@ execution:
   base_commit: 18720fe
   branch: main
   workspace: scratch/Etera_Game
-  checkpoint: awaiting_human_acceptance
+  checkpoint: completed
 blocker: null
 result:
   summary: 机检已全部通过（提交 3379285，且 TASK-001 已同步对齐 1→2 档阈值），等待用户最终人工审核拍板。
@@ -78,23 +78,29 @@ result:
   evidence_ref: null
   known_issues: []
 review:
-  by: null
-  independence: null
-  verdict: null
-  revision: null
+  by: user
+  independence: INDEPENDENT
+  verdict: PASS
+  revision: 1
   evidence_ref: null
 closure:
-  accepted_by: null
-  accepted_at: null
-  accepted_revision: null
-  accepted_artifact: null
+  accepted_by: user
+  accepted_at: '2026-12-05T11:49:36+08:00'
+  accepted_revision: 1
+  accepted_artifact: git:3379285
   waivers: []
-  delivered_ref: null
-  closed_at: null
+  delivered_ref: git:3379285
+  closed_at: '2026-12-05T12:00:00+08:00'
 history:
 - from: REVIEW
   to: ACCEPTANCE
   by: antigravity-agent
   at: '2026-12-05T01:46:00+08:00'
   reason: 从旧任务板 R-01~R-04 迁移至权威 YAML 工单
+  evidence_ref: null
+- from: ACCEPTANCE
+  to: DONE
+  by: user
+  at: '2026-12-05T11:49:36+08:00'
+  reason: 用户实机体验确认已交付文本验收完成
   evidence_ref: null

@@ -19,7 +19,7 @@
   },
   "client_to_server": {
     "game.start": { "payload": [] },
-    "game.abort": { "payload": [] },
+    "game.abort": { "payload": ["to_menu"] },
     "game.day_advance": { "payload": [] },
     "game.emit_event": { "payload": ["event"] },
     "game.save": { "payload": ["slot_id", "description"] },
@@ -30,6 +30,7 @@
     "game.move": { "payload": ["scene"] },
     "game.home": { "payload": [] },
     "game.sleep": { "payload": ["together"] },
+    "game.settings": { "payload": ["max_morning_events"] },
     "game.inventory": { "payload": [] },
     "game.shop": { "payload": [] },
     "game.sell": { "payload": ["item", "count"] },
@@ -37,11 +38,12 @@
     "game.buy": { "payload": ["item", "count"] },
     "game.gift": { "payload": ["char", "item"] },
     "game.companion_invite": { "payload": ["char"] },
-    "game.companion_leave": { "payload": [] },
+    "game.companion_leave": { "payload": ["char"] },
     "game.greet": { "payload": ["char"] },
     "game.characters": { "payload": [] },
     "game.list_saves": { "payload": [] },
     "game.delete_save": { "payload": ["slot_id"] },
+    "session.hello": { "payload": ["session_id"] },
     "choice.made": { "requires_request_id": true, "payload": ["index"] },
     "input.submit": { "requires_request_id": true, "payload": ["text"] },
     "minigame.result": { "requires_request_id": true, "payload": ["result"] }
@@ -81,6 +83,7 @@
     "gift.result": { "handled_by": "game_store" },
     "companion.result": { "handled_by": "game_store" },
     "companion.say": { "handled_by": "game_store" },
+    "session.ready": { "handled_by": "game_store" },
     "minigame.start": { "handled_by": "game_store", "requires_request_id": true }
   }
 }

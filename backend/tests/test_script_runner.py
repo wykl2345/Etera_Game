@@ -543,9 +543,10 @@ class TestHubButtons:
 
     @pytest.mark.skipif(not LUPA_AVAILABLE, reason="lupa 不可用")
     def test_character_dialogue_event(self, env):
-        """Hub 按钮落点：dialogue:reimu 触发灵梦的对话剧本。"""
-        bus, output = env["bus"], env["output"]
+        """Hub 按钮落点：在神社独自找灵梦时 dialogue:reimu 保留经典三选项。"""
+        bus, ctx, output = env["bus"], env["ctx"], env["output"]
         sched = env["scheduler"]
+        ctx.set_location("hakurei_shrine")
 
         t = threading.Thread(target=lambda: bus.emit("dialogue:reimu"), daemon=True)
         t.start()

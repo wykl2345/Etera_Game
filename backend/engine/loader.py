@@ -31,9 +31,9 @@ class HubButton:
     event 由剧本的 on_event 决定（点按钮即 emit 该事件）。
     """
 
-    char: str
-    label: str
-    event: str
+    char: str = ""
+    label: str = ""
+    event: str = ""
     order: int = 100
     source: str = ""
     require_flag: Optional[str] = None
@@ -48,9 +48,15 @@ class HubButton:
     require_time: str = ""
     # 条件：天数下限（0 = 不限）
     require_day_min: int = 0
+    # 条件：仅在指定地点出现（空列表 = 不限；配合无 char 声明可注册地点动作）
+    require_scene: List[str] = field(default_factory=list)
+    # 条件：同行者声明式门槛（None = 不限；true = 需同行；false = 需未同行；"reimu"/{"reimu"} = 需指定角色同行）
+    require_companion: Any = None
     # 约会入口：脚本开场所在的地点 id（不是目的地）。非空表示"这是一个约会"，
     # 前端会把它从角色行动列表移到主角行动栏的「约会」高亮按钮上（ADR-0013）。
     date_scene: str = ""
+    # 是否跳过时段推进（常驻配置/恋爱仙人等工具类地点行动设为 True）
+    no_time_cost: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -65,7 +71,14 @@ class HubButton:
             "daily_limit": self.daily_limit,
             "require_time": self.require_time,
             "require_day_min": self.require_day_min,
+            "require_scene": list(self.require_scene),
+            "require_companion": (
+                list(self.require_companion)
+                if isinstance(self.require_companion, list)
+                else self.require_companion
+            ),
             "date_scene": self.date_scene,
+            "no_time_cost": self.no_time_cost,
         }
 
 
@@ -76,8 +89,9 @@ class ScenarioLoader:
         self.scripts_dir = Path(scripts_dir)
         # 剧本注册的 Hub 按钮（按 order 排序后供前端使用）
         self.hub_buttons: List[HubButton] = []
-        # 剧本提供的同行者打招呼台词：{char_id: [line, ...]}（ADR-0013）
+        # 剧本提供的同行者打招呼与睡前道别台词：{char_id: [line, ...]}（ADR-0013）
         self.companion_greetings: Dict[str, List[str]] = {}
+        self.companion_sleep_partings: Dict[str, List[str]] = {}
 
     def load_all(self) -> List[str]:
         """扫描并注册全部剧本，返回成功注册的相对路径列表。"""
@@ -119,7 +133,18 @@ class ScenarioLoader:
                 logger.warning("剧本缺少 on_event/execute: %s", rel)
                 continue
             priority = self._read_priority(result, rel)
-            self._bus.subscribe(str(on_event), execute_fn, priority=priority)
+            parts = rel.split("/")
+            is_morning = (
+                len(parts) == 3
+                and parts[0] == "characters"
+                and parts[2] == "morning.lua"
+            )
+            meta = {
+                "script": rel,
+                "char": parts[1] if is_morning else "",
+                "is_morning": is_morning,
+            }
+            self._bus.subscribe(str(on_event), execute_fn, priority=priority, meta=meta)
 
             hub = self._read_hub(result, str(on_event), rel)
             if hub is not None:
@@ -176,10 +201,14 @@ class ScenarioLoader:
         if not hub:
             return None
 
-        char = self._hub_get(hub, "char")
+        char = self._hub_get(hub, "char") or ""
         label = self._hub_get(hub, "label")
-        if not char or not label:
-            logger.warning("剧本 hub 声明缺少 char/label: %s", rel)
+        require_scene = self._parse_scene_list(self._hub_get(hub, "require_scene", None))
+        if not label:
+            logger.warning("剧本 hub 声明缺少 label: %s", rel)
+            return None
+        if not char and not require_scene:
+            logger.warning("剧本 hub 声明缺少 char（且未声明 require_scene）: %s", rel)
             return None
 
         order = self._hub_get(hub, "order", 100)
@@ -203,6 +232,8 @@ class ScenarioLoader:
         require_day_min = _int_field("require_day_min")
         require_time = self._hub_get(hub, "require_time", "") or ""
         require_flag = self._hub_get(hub, "require_flag")
+        require_companion = self._parse_companion_req(self._hub_get(hub, "require_companion", None))
+        no_time_cost = bool(self._hub_get(hub, "no_time_cost", False))
         require_relation = self._hub_get(hub, "require_relation")
         try:
             require_relation = (
@@ -224,13 +255,45 @@ class ScenarioLoader:
             daily_limit=daily_limit,
             require_time=str(require_time),
             require_day_min=require_day_min,
+            require_scene=require_scene,
+            require_companion=require_companion,
             date_scene=str(date_scene),
+            no_time_cost=no_time_cost,
         )
 
-    def _read_companion(self, result: Any, rel: str) -> None:
-        """读取剧本可选的 companion 表，收集同行者打招呼台词（ADR-0013）。
+    @staticmethod
+    def _parse_companion_req(raw: Any) -> Any:
+        if raw is None:
+            return None
+        if isinstance(raw, bool):
+            return raw
+        if isinstance(raw, str):
+            s = raw.strip()
+            return [s] if s else None
+        values = getattr(raw, "values", None)
+        seq = list(values()) if callable(values) else (raw if isinstance(raw, (list, tuple, set)) else [raw])
+        out = [str(x).strip() for x in seq if str(x).strip()]
+        return out or None
 
-            companion = { char = "reimu", greetings = { "……有事？", "走快点。" } }
+    @staticmethod
+    def _parse_scene_list(raw: Any) -> List[str]:
+        if not raw:
+            return []
+        if isinstance(raw, str):
+            s = raw.strip()
+            return [s] if s else []
+        values = getattr(raw, "values", None)
+        seq = list(values()) if callable(values) else (raw if isinstance(raw, (list, tuple, set)) else [raw])
+        return [str(x).strip() for x in seq if str(x).strip()]
+
+    def _read_companion(self, result: Any, rel: str) -> None:
+        """读取剧本可选的 companion 表，收集同行者打招呼与睡前道别台词（ADR-0013）。
+
+            companion = {
+                char = "reimu",
+                greetings = { "……有事？", "走快点。" },
+                sleep_partings = { "早点睡。我先回去了。" },
+            }
 
         台词属剧情文本，由文本线写在剧本里；引擎侧 `Data/config/companion.yaml`
         只是占位兜底。
@@ -245,15 +308,24 @@ class ScenarioLoader:
         if not char_id:
             logger.warning("剧本 companion 声明缺少 char: %s", rel)
             return
-        lines = self._hub_get(spec, "greetings", None)
-        if not lines:
-            return
-        values = getattr(lines, "values", None)
-        texts = list(values()) if callable(values) else list(lines)
-        cleaned = [str(x).strip() for x in texts if str(x).strip()]
+
+        def _extract_lines(field_name: str) -> List[str]:
+            raw_lines = self._hub_get(spec, field_name, None)
+            if not raw_lines:
+                return []
+            values = getattr(raw_lines, "values", None)
+            texts = list(values()) if callable(values) else list(raw_lines)
+            return [str(x).strip() for x in texts if str(x).strip()]
+
+        cleaned = _extract_lines("greetings")
         if cleaned:
             self.companion_greetings[str(char_id)] = cleaned
             logger.info("  %s 的同行者台词 %d 条（%s）", char_id, len(cleaned), rel)
+
+        partings = _extract_lines("sleep_partings")
+        if partings:
+            self.companion_sleep_partings[str(char_id)] = partings
+            logger.info("  %s 的同行道别台词 %d 条（%s）", char_id, len(partings), rel)
 
     def list_scripts(self) -> List[str]:
         if not self.scripts_dir.exists():

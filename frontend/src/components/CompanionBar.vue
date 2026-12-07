@@ -15,7 +15,11 @@ import { storeToRefs } from 'pinia'
 import { useGameStore, ASSET_BASE } from '../stores/game'
 
 const store = useGameStore()
-const { companion, companionBubble, panel, overlay } = storeToRefs(store)
+const { companion, companions, companionBubble, panel, overlay } = storeToRefs(store)
+
+const activeCompanions = computed(() =>
+  companions.value.length ? companions.value : (companion.value ? [companion.value] : []),
+)
 
 /** 头像元素的定位基准：char_id → element（滚动/缩放时重新测量用） */
 const tileEls = new Map<string, HTMLElement>()
@@ -49,11 +53,11 @@ function measure(charId: string): void {
   anchor.value = { x: r.left, y: r.top, w: r.width, h: r.height }
 }
 
-function onTileClick(event: MouseEvent, charId: string): void {
+function onTileClick(event: MouseEvent, charId: string, hasGreetings: boolean): void {
   const el = event.currentTarget
   if (el instanceof HTMLElement) tileEls.set(charId, el)
   measure(charId)
-  if (!companion.value?.has_greetings) {
+  if (!hasGreetings) {
     store.showToast('（她没打算说话）')
     return
   }
@@ -83,7 +87,7 @@ watch(
 )
 
 /** 面板/覆盖层/切界面 → 立刻收掉气泡（不然会浮在弹窗上面） */
-watch([panel, overlay, companion], () => {
+watch([panel, overlay, activeCompanions], () => {
   if (hideTimer) clearTimeout(hideTimer)
   bubbleVisible.value = false
 })
@@ -185,31 +189,43 @@ const tailClass = computed(() => `tail-${bubbleGeo.value.placement}`)
   <section class="companions">
     <div class="companions-head">
       <span class="title">同行者</span>
-      <span class="hint">点她的头像，听她说一句</span>
-      <button class="leave" title="让她回自己的地方" @click="store.leaveCompanion()">
-        结束同行
+      <span class="hint">点头像听她说一句</span>
+      <button class="leave" title="令同行者回自己的地方" @click="store.leaveCompanion()">
+        {{ activeCompanions.length > 1 ? '全部离开' : '结束同行' }}
       </button>
     </div>
 
     <div class="companions-row">
-      <button
-        :ref="setTileEl"
-        :data-char-id="companion?.char_id ?? ''"
-        class="companion-tile"
-        :title="companion ? `${companion.name}（好感 ${companion.relation}）` : ''"
-        @click="onTileClick($event, companion?.char_id ?? '')"
+      <div
+        v-for="c in activeCompanions"
+        :key="c.char_id"
+        class="tile-wrap"
       >
-        <span class="avatar">
-          <img
-            v-if="!failed[companion?.char_id ?? '']"
-            :src="avatarOf(companion?.char_id ?? '')"
-            :alt="companion?.name ?? ''"
-            @error="failed[companion?.char_id ?? ''] = true"
-          >
-          <span v-else class="avatar-fallback">{{ (companion?.name ?? '').slice(0, 1) }}</span>
-        </span>
-        <span class="name">{{ companion?.name ?? '' }}</span>
-      </button>
+        <button
+          :ref="setTileEl"
+          :data-char-id="c.char_id"
+          class="companion-tile"
+          :title="`${c.name}（好感 ${c.relation}）`"
+          @click="onTileClick($event, c.char_id, c.has_greetings)"
+        >
+          <span class="avatar">
+            <img
+              v-if="!failed[c.char_id]"
+              :src="avatarOf(c.char_id)"
+              :alt="c.name"
+              @error="failed[c.char_id] = true"
+            >
+            <span v-else class="avatar-fallback">{{ c.name.slice(0, 1) }}</span>
+          </span>
+          <span class="name">{{ c.name }}</span>
+        </button>
+        <button
+          v-if="activeCompanions.length > 1"
+          class="tile-leave"
+          :title="`让${c.name}先回去`"
+          @click="store.leaveCompanion(c.char_id)"
+        >×</button>
+      </div>
     </div>
 
     <!-- 气泡：position: fixed，脱离 Hub 文档流，不会压住角色卡/行动栏。
@@ -281,6 +297,31 @@ const tailClass = computed(() => `tail-${bubbleGeo.value.placement}`)
   display: flex;
   gap: 14px;
   flex-wrap: wrap;
+}
+
+.tile-wrap {
+  position: relative;
+}
+
+.tile-leave {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: #141920;
+  color: var(--fg-dim);
+  font-size: 11px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.tile-leave:hover {
+  color: var(--danger);
+  border-color: var(--danger);
 }
 
 .companion-tile {

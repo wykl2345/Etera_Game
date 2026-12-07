@@ -16,6 +16,9 @@ const emit = defineEmits<{
 }>()
 
 const gameId = computed(() => String(props.input?.gameId ?? ''))
+const gameOptions = computed(() =>
+  (props.input?.options as Record<string, unknown> | undefined) ?? {},
+)
 const def = computed(() => findMinigame(gameId.value))
 
 function onFinish(result: Record<string, unknown>): void {
@@ -24,7 +27,7 @@ function onFinish(result: Record<string, unknown>): void {
 </script>
 
 <template>
-  <component v-if="def" :is="def.component" @finish="onFinish" @click.stop />
+  <component v-if="def" :is="def.component" :options="gameOptions" @finish="onFinish" @click.stop />
   <div v-else class="missing">
     <p>未找到小游戏：{{ gameId }}</p>
     <button class="btn" @click="emit('cancel')">返回</button>

@@ -33,6 +33,7 @@ class EventContext:
     data: Dict[str, Any] = field(default_factory=dict)
     priority: EventPriority = EventPriority.NORMAL
     _stopped: bool = False
+    _aborted: bool = False
 
     def stop_propagation(self) -> None:
         self._stopped = True
@@ -48,6 +49,7 @@ class EventSubscription:
     priority: EventPriority = EventPriority.NORMAL
     once: bool = False
     filter_fn: Optional[Callable[[EventContext], bool]] = None
+    meta: Dict[str, Any] = field(default_factory=dict)
 
 
 # ── 系统事件常量 ──────────────────────────────────────────────────────────────
@@ -114,6 +116,7 @@ class EventBus:
         self._history_limit = 100
         self._lock = threading.RLock()
         self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._event_hooks: Dict[str, Dict[str, Any]] = {}
         # 预注册系统事件（空订阅列表，保证安全 emit）
         for name in _SYSTEM_EVENTS + _EXTRA_EVENTS:
             self._subscribers.setdefault(name, [])
@@ -130,9 +133,14 @@ class EventBus:
         priority: EventPriority = EventPriority.NORMAL,
         once: bool = False,
         filter_fn: Optional[Callable[[EventContext], bool]] = None,
+        meta: Optional[Dict[str, Any]] = None,
     ) -> EventSubscription:
         sub = EventSubscription(
-            callback=callback, priority=priority, once=once, filter_fn=filter_fn
+            callback=callback,
+            priority=priority,
+            once=once,
+            filter_fn=filter_fn,
+            meta=dict(meta or {}),
         )
         with self._lock:
             subs = self._subscribers.setdefault(event_name, [])
@@ -169,27 +177,58 @@ class EventBus:
             except ValueError:
                 return False
 
+    # ── 事件派发钩子（排序/前后置/早停）──────────────────────────
+    def set_event_hooks(
+        self,
+        event_name: str,
+        *,
+        pre_fn: Optional[Callable[[EventContext], None]] = None,
+        sort_fn: Optional[Callable[[List[EventSubscription], EventContext], List[EventSubscription]]] = None,
+        post_fn: Optional[Callable[[EventSubscription, EventContext], None]] = None,
+        finish_fn: Optional[Callable[[EventContext], None]] = None,
+    ) -> None:
+        with self._lock:
+            self._event_hooks[event_name] = {
+                "pre_fn": pre_fn,
+                "sort_fn": sort_fn,
+                "post_fn": post_fn,
+                "finish_fn": finish_fn,
+            }
+
     # ── 发射 ──────────────────────────────────────────────────
     def emit(self, event_name: str, **kwargs: Any) -> EventContext:
         ctx = EventContext(event_name=event_name, data=kwargs)
         with self._lock:
             filters = list(self._global_filters)
             subs = list(self._subscribers.get(event_name, []))
+            hooks = dict(self._event_hooks.get(event_name, {}))
         # 全局过滤器：任一返回 False 则阻止整个事件
         for f in filters:
             if not f(ctx):
                 return ctx
-        for sub in subs:
-            if ctx.is_stopped:
-                break
-            if sub.filter_fn is not None and not sub.filter_fn(ctx):
-                continue
-            result = self._invoke(sub.callback, ctx)
-            if sub.once and result is not False:
-                with self._lock:
-                    subs_list = self._subscribers.get(event_name, [])
-                    if sub in subs_list:
-                        subs_list.remove(sub)
+        if hooks.get("pre_fn") is not None:
+            hooks["pre_fn"](ctx)
+        if hooks.get("sort_fn") is not None:
+            subs = hooks["sort_fn"](subs, ctx)
+        ctx._aborted = True
+        try:
+            for sub in subs:
+                if ctx.is_stopped:
+                    break
+                if sub.filter_fn is not None and not sub.filter_fn(ctx):
+                    continue
+                result = self._invoke(sub.callback, ctx)
+                if sub.once and result is not False:
+                    with self._lock:
+                        subs_list = self._subscribers.get(event_name, [])
+                        if sub in subs_list:
+                            subs_list.remove(sub)
+                if hooks.get("post_fn") is not None and not ctx.is_stopped:
+                    hooks["post_fn"](sub, ctx)
+            ctx._aborted = False
+        finally:
+            if hooks.get("finish_fn") is not None:
+                hooks["finish_fn"](ctx)
         self._record(ctx)
         return ctx
 

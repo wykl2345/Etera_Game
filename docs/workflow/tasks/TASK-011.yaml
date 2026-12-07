@@ -4,7 +4,7 @@ title: 实现 WS 断线恢复机制（原 T-07 / 审计 T2）
 type: feature
 risk: high
 priority: normal
-status: DRAFT
+status: DONE
 spec_revision: 1
 spec_ref: null
 objective: 在服务端按 client_id 暂存会话并在前端重连后恢复当前局面，解决刷新/断网即丢局问题。
@@ -19,14 +19,16 @@ context_refs:
 scope:
   allowed_paths:
   - backend/ws_gateway.py
+  - backend/engine/script_runner.py
   - backend/tests/test_ws_gateway.py
   - frontend/src/ws/client.ts
   - frontend/src/stores/game.ts
   - frontend/src/stores/game.test.ts
+  - frontend/src/App.vue
+  - frontend/src/components/TextFlow.vue
   - protocol/ws_schema.json
   protected_paths:
   - DSL.txt
-  - protocol/ws_schema.json
   - CONTEXT.md
   - AGENTS.md
   allowed_actions:
@@ -44,42 +46,82 @@ verification:
   independent_review_required: true
   human_acceptance_required: true
 approval:
-  granted: false
-  by: null
-  at: null
-  source: null
-  spec_revision: null
-  scope_snapshot: null
+  granted: true
+  by: user
+  at: '2026-12-05T12:43:07+08:00'
+  source: 'user chat approval (2026-12-05T12:43:07+08:00: 顺序执行 TASK-011~013 并授权修改保护路径)'
+  spec_revision: 1
+  scope_snapshot:
+    allowed_paths:
+    - backend/ws_gateway.py
+    - backend/engine/script_runner.py
+    - backend/tests/test_ws_gateway.py
+    - frontend/src/ws/client.ts
+    - frontend/src/stores/game.ts
+    - frontend/src/stores/game.test.ts
+    - frontend/src/App.vue
+    - frontend/src/components/TextFlow.vue
+    - protocol/ws_schema.json
+    allowed_actions:
+    - edit
+    - test
 publication:
-  by: null
-  at: null
+  by: user
+  at: '2026-12-05T12:43:07+08:00'
 execution:
-  owner: null
-  started_at: null
-  base_commit: null
-  branch: null
-  workspace: null
-  checkpoint: null
+  owner: antigravity-agent
+  started_at: '2026-12-05T12:48:30+08:00'
+  base_commit: 9595ea9
+  branch: main
+  workspace: /home/eterk/projects/EE1
+  checkpoint: completed
 blocker: null
 result:
-  summary: null
-  changed_paths: []
+  summary: 实现服务端 session_id 会话暂存（30分钟 TTL）、WSOutput 原子目标通道与连接所有权令牌、挂起交互/对话快照恢复与前端自动指数退避重连及立即重连；首轮独立审查发现并发摘除/模式背景覆盖/重启复位等缺陷（FAIL），修复并补齐抢占接管回归测试后二轮复审 PASS。
+  changed_paths:
+  - backend/ws_gateway.py
+  - backend/engine/script_runner.py
+  - backend/tests/test_ws_gateway.py
+  - frontend/src/ws/client.ts
+  - frontend/src/stores/game.ts
+  - frontend/src/stores/game.test.ts
+  - frontend/src/App.vue
+  - frontend/src/components/TextFlow.vue
+  - protocol/ws_schema.json
   commit: null
-  diff_ref: null
-  evidence_ref: null
+  diff_ref: working-tree
+  evidence_ref: docs/workflow/evidence/TASK-011.yaml
   known_issues: []
 review:
-  by: null
-  independence: null
-  verdict: null
-  revision: null
-  evidence_ref: null
+  by: research-subagent
+  independence: INDEPENDENT
+  verdict: PASS
+  revision: 1
+  evidence_ref: docs/workflow/evidence/TASK-011.yaml
 closure:
-  accepted_by: null
-  accepted_at: null
-  accepted_revision: null
-  accepted_artifact: null
+  accepted_by: user
+  accepted_at: '2026-12-07T00:21:22+08:00'
+  accepted_revision: 1
+  accepted_artifact: working-tree
   waivers: []
-  delivered_ref: null
-  closed_at: null
-history: []
+  delivered_ref: working-tree
+  closed_at: '2026-12-07T00:26:00+08:00'
+history:
+- from: DRAFT
+  to: RUNNING
+  by: antigravity-agent
+  at: '2026-12-05T12:48:30+08:00'
+  reason: 按用户授权启动 TASK-011（WS 断线恢复机制）
+  evidence_ref: null
+- from: RUNNING
+  to: ACCEPTANCE
+  by: antigravity-agent
+  at: '2026-12-06T23:33:00+08:00'
+  reason: 全量 7 项门禁通过（含新增断线重连与抢占接管单测），独立审查二轮复审 PASS，提交用户验收
+  evidence_ref: docs/workflow/evidence/TASK-011.yaml
+- from: ACCEPTANCE
+  to: DONE
+  by: user
+  at: '2026-12-07T00:21:22+08:00'
+  reason: 用户实机验收通过，批准收口归档
+  evidence_ref: docs/workflow/evidence/TASK-011.yaml

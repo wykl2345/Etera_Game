@@ -1,0 +1,158 @@
+schema_version: 1
+id: TASK-018
+title: 引擎与前端：场景动作框架、require_scene、普通睡觉同行道别与 world.get_companion
+type: feature
+risk: normal
+priority: high
+status: DONE
+spec_revision: 1
+spec_ref: null
+objective: 扩展 HubButton 支持 require_scene 与无 char 绑定的地点动作（scene_actions）；实现同行状态下普通睡觉前的角色道别叙事；在 DSL.txt 与 api_bridge.py 新增只读指令 world.get_companion()；更新 check_data / check_text 与前端 HubScreen 展示。
+non_goals:
+- 不实现多同行者（归属 TASK-013）
+- 不编写具体场景动作与分区域聊天正式文本（分别归属 TASK-019 与 TASK-020）
+dependencies: []
+required_skills:
+- project-development-workflow
+context_refs:
+- DSL.txt
+- backend/engine/api_bridge.py
+- backend/engine/loader.py
+- backend/engine/companion.py
+- backend/engine/bootstrap.py
+- backend/ws_gateway.py
+- frontend/src/stores/game.ts
+- frontend/src/components/HubScreen.vue
+- tools/check_data.py
+- tools/check_text.py
+scope:
+  allowed_paths:
+  - DSL.txt
+  - Data/config/companion.yaml
+  - Data/scenarios/system/dsl_selftest.lua
+  - backend/engine/api_bridge.py
+  - backend/engine/bootstrap.py
+  - backend/engine/companion.py
+  - backend/engine/loader.py
+  - backend/ws_gateway.py
+  - backend/tests/**
+  - frontend/src/stores/game.ts
+  - frontend/src/stores/game.test.ts
+  - frontend/src/components/HubScreen.vue
+  - tools/check_data.py
+  - tools/check_text.py
+  protected_paths:
+  - protocol/ws_schema.json
+  - CONTEXT.md
+  - AGENTS.md
+  allowed_actions:
+  - edit
+  - test
+  constraints:
+  - git commit / push / merge 须用户单独授权
+acceptance:
+- id: AC-01
+  criterion: world.get_companion() 接入 api_bridge、DSL.txt（56 条）与 dsl_selftest.lua，run_dsl_selftest 通过
+  method: python tools/run_dsl_selftest.py
+- id: AC-02
+  criterion: require_scene 与无 char 的 scene_actions 经 _hub_payload 下发并在 HubScreen 渲染，check_data 校验合法性
+  method: python -m pytest -q && python tools/check_data.py && cd frontend && npm test
+- id: AC-03
+  criterion: 同行状态下点击普通睡觉先展示地点背景、立绘与道别台词，推进后正常入睡并进入次日
+  method: python -m pytest backend/tests/test_companion.py -q
+verification:
+  commands:
+  - python tools/verify.py --profile all --emit-evidence TASK-018
+  independent_review_required: false
+  human_acceptance_required: true
+approval:
+  granted: true
+  by: user
+  at: '2026-12-05T11:49:36+08:00'
+  source: 'user chat approval (2026-12-05T11:49:36+08:00: 批准设计方案、新建 TASK-018~020 及扩展 DSL 指令)'
+  spec_revision: 1
+  scope_snapshot:
+    allowed_paths:
+    - DSL.txt
+    - Data/config/companion.yaml
+    - Data/scenarios/system/dsl_selftest.lua
+    - backend/engine/api_bridge.py
+    - backend/engine/bootstrap.py
+    - backend/engine/companion.py
+    - backend/engine/loader.py
+    - backend/ws_gateway.py
+    - backend/tests/**
+    - frontend/src/stores/game.ts
+    - frontend/src/stores/game.test.ts
+    - frontend/src/components/HubScreen.vue
+    - tools/check_data.py
+    - tools/check_text.py
+    allowed_actions:
+    - edit
+    - test
+publication:
+  by: user
+  at: '2026-12-05T11:49:36+08:00'
+execution:
+  owner: antigravity-agent
+  started_at: '2026-12-05T12:00:00+08:00'
+  base_commit: 9595ea9
+  branch: main
+  workspace: /home/eterk/projects/EE1
+  checkpoint: completed
+  blocker: null
+result:
+  summary: 新增 world.get_companion() 只读指令（56 条）、Hub 通用 require_scene 与无 char 地点动作（scene_actions）、同行者普通睡觉前道别叙事与选项，以及 check_data / check_text 校验扩展与前后端回归测试。
+  changed_paths:
+  - DSL.txt
+  - Data/config/companion.yaml
+  - Data/scenarios/system/dsl_selftest.lua
+  - backend/engine/api_bridge.py
+  - backend/engine/bootstrap.py
+  - backend/engine/companion.py
+  - backend/engine/loader.py
+  - backend/ws_gateway.py
+  - backend/tests/test_companion.py
+  - backend/tests/test_engineering_gates.py
+  - frontend/src/stores/game.ts
+  - frontend/src/stores/game.test.ts
+  - frontend/src/components/HubScreen.vue
+  - tools/check_data.py
+  - tools/check_text.py
+  commit: null
+  diff_ref: working-tree
+  evidence_ref: docs/workflow/evidence/TASK-018.yaml
+  known_issues: []
+review:
+  by: antigravity-agent
+  independence: SELF_REVIEW
+  verdict: PASS
+  revision: 1
+  evidence_ref: docs/workflow/evidence/TASK-018.yaml
+closure:
+  accepted_by: user
+  accepted_at: '2026-12-05T12:22:28+08:00'
+  accepted_revision: 1
+  accepted_artifact: working-tree
+  waivers: []
+  delivered_ref: working-tree
+  closed_at: '2026-12-05T12:26:00+08:00'
+history:
+- from: DRAFT
+  to: RUNNING
+  by: antigravity-agent
+  at: '2026-12-05T12:00:00+08:00'
+  reason: 按用户明确授权创建并开始实施 TASK-018
+  evidence_ref: null
+- from: RUNNING
+  to: ACCEPTANCE
+  by: antigravity-agent
+  at: '2026-12-05T12:10:00+08:00'
+  reason: 完成引擎/前端/DSL 改动并通过全量 7 项工程门禁，等待用户实机验收
+  evidence_ref: docs/workflow/evidence/TASK-018.yaml
+- from: ACCEPTANCE
+  to: DONE
+  by: user
+  at: '2026-12-05T12:22:28+08:00'
+  reason: 用户实机测试确认功能与文本正常，验收归档
+  evidence_ref: docs/workflow/evidence/TASK-018.yaml

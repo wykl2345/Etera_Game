@@ -21,6 +21,7 @@ default_music: shrine_day
 #              留空时回退为场景 id；移动/进入 Hub 时立即切换
 #   music      该地点的 BGM id（resources/audio/music/{id}.mp3|wav|ogg）
 #              不写 = 用顶层 default_music；写 "" = 这里静音；写别的 = 覆盖
+#   music_night 可选：傍晚/夜晚（evening/night）覆盖该地点的 BGM id
 
 regions:
   # entrance = 从其他区域进来时落在哪个地点
@@ -46,6 +47,7 @@ scenes:
     desc: 你在人间之里的小屋，陈设简单但还算舒适。
     sleep: true
     background: home
+    music: village
 
   market:
     name: 市集
@@ -53,6 +55,7 @@ scenes:
     desc: 人声鼎沸的市集，什么都买得到。
     shop: village_market
     background: market
+    music: village
 
   hakurei_shrine:
     name: 博丽神社
@@ -63,9 +66,11 @@ scenes:
     sleep_require_flag: reimu.story_03_done
     background: shrine
     music: shrine_day
+    music_night: shrine_night
 
   magic_forest:
     name: 魔法森林
     region: forest
     desc: 雾气弥漫的森林，到处是奇怪的蘑菇。
     background: forest
+    music: forest

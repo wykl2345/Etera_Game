@@ -4,7 +4,7 @@ title: 制作首批 4 类基础音效：click / page / door / step（原 T-05）
 type: content
 risk: low
 priority: normal
-status: DRAFT
+status: DONE
 spec_revision: 1
 spec_ref: null
 objective: 按 docs/音频规范.md 生成并入库 click / page / door / step 四类音效，并验证前端 WebAudio 播放。
@@ -38,42 +38,73 @@ verification:
   independent_review_required: false
   human_acceptance_required: true
 approval:
-  granted: false
-  by: null
-  at: null
-  source: null
-  spec_revision: null
-  scope_snapshot: null
+  granted: true
+  by: user
+  at: '2026-12-05T02:32:30+08:00'
+  source: 'user chat approval (2026-12-05T02:32:30+08:00: 补齐 4 类基础音效并标记占位)'
+  spec_revision: 1
+  scope_snapshot:
+    allowed_paths:
+    - resources/audio/sfx/**
+    - frontend/src/audio.ts
+    - frontend/src/stores/game.ts
+    - docs/音频规范.md
+    - tools/gen_placeholder_audio.py
+    allowed_actions:
+    - edit
+    - test
 publication:
-  by: null
-  at: null
+  by: user
+  at: '2026-12-05T02:32:30+08:00'
 execution:
-  owner: null
-  started_at: null
-  base_commit: null
-  branch: null
-  workspace: null
-  checkpoint: null
+  owner: antigravity-agent
+  started_at: '2026-12-05T02:37:00+08:00'
+  base_commit: 9595ea9
+  branch: main
+  workspace: wsl:Ubuntu-24.04:~/projects/EE1
+  checkpoint: completed
 blocker: null
 result:
-  summary: null
-  changed_paths: []
+  summary: 生成 4 类 [占位/Python合成] 音效（click/page/door/step），接入前端按钮点击、文本推进、回家与场景移动触发，并在
+    docs/音频规范.md §七标注来源。
+  changed_paths:
+  - tools/gen_placeholder_audio.py
+  - resources/audio/sfx/click.wav
+  - resources/audio/sfx/page.wav
+  - resources/audio/sfx/door.wav
+  - resources/audio/sfx/step.wav
+  - frontend/src/audio.ts
+  - frontend/src/stores/game.ts
+  - docs/音频规范.md
   commit: null
-  diff_ref: null
-  evidence_ref: null
-  known_issues: []
+  diff_ref: working-tree
+  evidence_ref: docs/workflow/evidence/TASK-009.yaml
+  known_issues:
+  - 4 类音效为 [占位/Python合成]，已在 docs/音频规范.md §七标明方便后续替换
 review:
-  by: null
-  independence: null
-  verdict: null
-  revision: null
-  evidence_ref: null
+  by: antigravity-agent
+  independence: SELF_REVIEW
+  verdict: PASS
+  revision: 1
+  evidence_ref: docs/workflow/evidence/TASK-009.yaml
 closure:
-  accepted_by: null
-  accepted_at: null
-  accepted_revision: null
-  accepted_artifact: null
+  accepted_by: user
+  accepted_at: '2026-12-05T11:37:52+08:00'
+  accepted_revision: 1
+  accepted_artifact: working-tree
   waivers: []
-  delivered_ref: null
-  closed_at: null
-history: []
+  delivered_ref: working-tree
+  closed_at: '2026-12-05T11:42:00+08:00'
+history:
+- from: DRAFT
+  to: ACCEPTANCE
+  by: antigravity-agent
+  at: '2026-12-05T02:37:00+08:00'
+  reason: 按用户授权生成 4 类占位音效并接入前端触发，待实机试听验收
+  evidence_ref: docs/workflow/evidence/TASK-009.yaml
+- from: ACCEPTANCE
+  to: DONE
+  by: user
+  at: '2026-12-05T11:37:52+08:00'
+  reason: 用户实机测试确认首批 4 类基础音效均正常触发，验收通过
+  evidence_ref: docs/workflow/evidence/TASK-009.yaml

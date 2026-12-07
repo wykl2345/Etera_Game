@@ -1,0 +1,124 @@
+schema_version: 1
+id: TASK-021
+title: 修复卖出、购买、送礼与互动历史中物品显示英文 ID 而非中文名的问题
+type: bug
+risk: low
+priority: high
+status: DONE
+spec_revision: 1
+spec_ref: null
+objective: 修复商店卖出/买入/送礼提示（toast）以及剧本互动历史（data.log_commit）对英文 ID 物品（如 glowing_mushroom）显示原始英文 ID 而非 Catalog 中文名的问题。
+non_goals:
+- 不改动物品 YAML 键名（保持存档与脚本兼容性）
+dependencies: []
+required_skills:
+- project-development-workflow
+context_refs:
+- backend/ws_gateway.py
+- backend/engine/api_bridge.py
+- backend/engine/bootstrap.py
+- frontend/src/stores/game.ts
+scope:
+  allowed_paths:
+  - backend/ws_gateway.py
+  - backend/engine/api_bridge.py
+  - backend/engine/bootstrap.py
+  - backend/tests/test_ws_gateway.py
+  - frontend/src/stores/game.ts
+  - frontend/src/stores/game.test.ts
+  protected_paths:
+  - DSL.txt
+  - protocol/ws_schema.json
+  - CONTEXT.md
+  - AGENTS.md
+  allowed_actions:
+  - edit
+  - test
+  constraints:
+  - git commit / push / merge 须用户单独授权
+acceptance:
+- id: AC-01
+  criterion: sell.result / buy.result / gift.result 下发 name 中文名且前端优先显示 name，互动历史记录中文物品名
+  method: python tools/verify.py --profile all
+- id: AC-02
+  criterion: 用户实机卖出发光蘑菇显示中文名「发光蘑菇」
+  method: 用户实机验收
+verification:
+  commands:
+  - python tools/verify.py --profile all --emit-evidence TASK-021
+  independent_review_required: false
+  human_acceptance_required: true
+approval:
+  granted: true
+  by: user
+  at: '2026-12-05T12:22:28+08:00'
+  source: 'user chat report (2026-12-05T12:22:28+08:00: 修复卖发光蘑菇显示英文 id 的 bug)'
+  spec_revision: 1
+  scope_snapshot:
+    allowed_paths:
+    - backend/ws_gateway.py
+    - backend/engine/api_bridge.py
+    - backend/engine/bootstrap.py
+    - backend/tests/test_ws_gateway.py
+    - frontend/src/stores/game.ts
+    - frontend/src/stores/game.test.ts
+    allowed_actions:
+    - edit
+    - test
+publication:
+  by: user
+  at: '2026-12-05T12:22:28+08:00'
+execution:
+  owner: antigravity-agent
+  started_at: '2026-12-05T12:26:00+08:00'
+  base_commit: 9595ea9
+  branch: main
+  workspace: /home/eterk/projects/EE1
+  checkpoint: completed
+  blocker: null
+result:
+  summary: 后端 sell.result / buy.result / gift.result 补充下发 Catalog 中文名 name，前端 toast 优先显示 name，剧本互动历史（api_bridge.log_commit）改用 item_names 映射中文物品名。
+  changed_paths:
+  - backend/ws_gateway.py
+  - backend/engine/api_bridge.py
+  - backend/engine/bootstrap.py
+  - backend/tests/test_ws_gateway.py
+  - frontend/src/stores/game.ts
+  - frontend/src/stores/game.test.ts
+  commit: null
+  diff_ref: working-tree
+  evidence_ref: docs/workflow/evidence/TASK-021.yaml
+  known_issues: []
+review:
+  by: antigravity-agent
+  independence: SELF_REVIEW
+  verdict: PASS
+  revision: 1
+  evidence_ref: docs/workflow/evidence/TASK-021.yaml
+closure:
+  accepted_by: user
+  accepted_at: '2026-12-07T00:21:22+08:00'
+  accepted_revision: 1
+  accepted_artifact: working-tree
+  waivers: []
+  delivered_ref: working-tree
+  closed_at: '2026-12-07T00:26:00+08:00'
+history:
+- from: DRAFT
+  to: RUNNING
+  by: antigravity-agent
+  at: '2026-12-05T12:26:00+08:00'
+  reason: 用户反馈卖出发光蘑菇显示英文 ID，立项并开始修复
+  evidence_ref: null
+- from: RUNNING
+  to: ACCEPTANCE
+  by: antigravity-agent
+  at: '2026-12-05T12:29:00+08:00'
+  reason: 完成中文名下发与前后端回归测试，全量门禁通过，等待实机验收
+  evidence_ref: docs/workflow/evidence/TASK-021.yaml
+- from: ACCEPTANCE
+  to: DONE
+  by: user
+  at: '2026-12-07T00:21:22+08:00'
+  reason: 用户实机验收通过，批准归档
+  evidence_ref: docs/workflow/evidence/TASK-021.yaml

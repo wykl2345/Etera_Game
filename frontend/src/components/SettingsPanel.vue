@@ -5,7 +5,32 @@ import { useSettingsStore } from '../stores/settings'
 
 const store = useGameStore()
 const settings = useSettingsStore()
-const { textSpeed, lineDelay, typewriterEnabled, fontSize, musicVolume } = storeToRefs(settings)
+const {
+  textSpeed,
+  lineDelay,
+  typewriterEnabled,
+  fontSize,
+  musicVolume,
+  qteTimerEnabled,
+  maxMorningEvents,
+} = storeToRefs(settings)
+
+const MORNING_LIMITS: { value: number; label: string }[] = [
+  { value: 1, label: '1' },
+  { value: 2, label: '2' },
+  { value: 3, label: '3' },
+  { value: 0, label: '不限' },
+]
+
+function setMaxMorning(val: number): void {
+  settings.set('maxMorningEvents', val)
+  store.syncSettings()
+}
+
+function resetAll(): void {
+  settings.reset()
+  store.syncSettings()
+}
 </script>
 
 <template>
@@ -79,8 +104,38 @@ const { textSpeed, lineDelay, typewriterEnabled, fontSize, musicVolume } = store
         </div>
       </div>
 
+      <div class="row">
+        <span class="label">QTE 限时</span>
+        <div class="control">
+          <button
+            class="toggle"
+            :class="{ on: qteTimerEnabled }"
+            @click="settings.set('qteTimerEnabled', !qteTimerEnabled)"
+          >
+            {{ qteTimerEnabled ? '开' : '关' }}
+          </button>
+        </div>
+      </div>
+
+      <div class="row">
+        <span class="label">每日早安上限</span>
+        <div class="control">
+          <div class="seg">
+            <button
+              v-for="opt in MORNING_LIMITS"
+              :key="opt.value"
+              class="seg-btn"
+              :class="{ active: maxMorningEvents === opt.value }"
+              @click="setMaxMorning(opt.value)"
+            >
+              {{ opt.label }}
+            </button>
+          </div>
+        </div>
+      </div>
+
       <div class="footer">
-        <button class="btn" @click="settings.reset">恢复默认</button>
+        <button class="btn" @click="resetAll">恢复默认</button>
         <button class="btn primary" @click="store.closeMenu">返回</button>
       </div>
     </div>

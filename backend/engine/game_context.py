@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from engine.companion import PAIR_STATES, pair_state_for_tolerance
+
 
 class TimeOfDay(Enum):
     MORNING = "morning"
@@ -222,8 +224,13 @@ class GameContext:
                 "location": "home",
                 "season": "spring",
                 "weather": "clear",
-                # 同行者（角色 id，空串 = 独自行动）。随存档保存，见 ADR-0013。
+                # 同行者（兼容单值 companion 与多同行列表 companions）。随存档保存，见 ADR-0013 / TASK-013。
                 "companion": "",
+                "companions": [],
+                # 延时调度队列（TASK-012）：随存档保存，仅存可序列化事件名与 payload
+                "scheduled_days": [],
+                "scheduled_events": [],
+                "event_epoch": 0,
             }
             self._player: Dict[str, Any] = {
                 "stats": StatBlock(),
@@ -232,6 +239,7 @@ class GameContext:
                 "gender": "unknown",
             }
             self._characters: Dict[str, CharacterState] = {}
+            self._pair_relations: Dict[str, Dict[str, Any]] = {}
             self._global_flags: Dict[str, FlagStore] = {"core": FlagStore("core")}
             self._character_flags: Dict[str, FlagStore] = {}
             self._temp: Dict[str, Any] = {}
@@ -268,13 +276,210 @@ class GameContext:
     def set_location(self, location: str) -> None:
         self.set_world("location", location)
 
-    # ── 同行者（ADR-0013）────────────────────────────────────
+    # ── 同行者（ADR-0013 / TASK-013 多同行者）────────────────
+    def get_companions(self) -> List[str]:
+        """当前同行者列表（按邀请顺序，去重）。"""
+        with self._lock:
+            raw = self._world.get("companions")
+            if isinstance(raw, list) and raw:
+                out: List[str] = []
+                for x in raw:
+                    cid = str(x or "").strip()
+                    if cid and cid not in out:
+                        out.append(cid)
+                return out
+            single = str(self._world.get("companion", "") or "").strip()
+            return [single] if single else []
+
+    def set_companions(self, char_ids: List[str]) -> None:
+        with self._lock:
+            out: List[str] = []
+            for x in char_ids:
+                cid = str(x or "").strip()
+                if cid and cid not in out:
+                    out.append(cid)
+            self._world["companions"] = out
+            self._world["companion"] = out[0] if out else ""
+
+    def add_companion(self, char_id: str) -> bool:
+        cid = str(char_id or "").strip()
+        if not cid:
+            return False
+        with self._lock:
+            cur = self.get_companions()
+            if cid in cur:
+                return False
+            cur.append(cid)
+            self.set_companions(cur)
+            return True
+
+    def remove_companion(self, char_id: str) -> bool:
+        cid = str(char_id or "").strip()
+        if not cid:
+            return False
+        with self._lock:
+            cur = self.get_companions()
+            if cid not in cur:
+                return False
+            cur = [x for x in cur if x != cid]
+            self.set_companions(cur)
+            return True
+
+    def is_companion(self, char_id: str) -> bool:
+        return str(char_id or "").strip() in self.get_companions()
+
     def get_companion(self) -> str:
-        """当前同行者角色 id；空串 = 没有同行者。"""
-        return str(self.get_world("companion", "") or "")
+        """主同行者角色 id（兼容旧接口）；空串 = 没有同行者。"""
+        comps = self.get_companions()
+        return comps[0] if comps else ""
 
     def set_companion(self, char_id: str) -> None:
-        self.set_world("companion", str(char_id or ""))
+        cid = str(char_id or "").strip()
+        self.set_companions([cid] if cid else [])
+
+    # ── 角色间容忍度与状态（TASK-013）────────────────────────
+    @staticmethod
+    def _pair_key(char_a: str, char_b: str) -> str:
+        a, b = str(char_a or "").strip(), str(char_b or "").strip()
+        if not a or not b or a == b:
+            return ""
+        return f"{a}:{b}" if a < b else f"{b}:{a}"
+
+    def get_pair_tolerance(self, char_a: str, char_b: str) -> int:
+        key = self._pair_key(char_a, char_b)
+        if not key:
+            return 0
+        with self._lock:
+            rec = self._pair_relations.get(key)
+            return int(rec.get("tolerance", 0)) if rec else 0
+
+    def modify_pair_tolerance(self, char_a: str, char_b: str, delta: int) -> int:
+        key = self._pair_key(char_a, char_b)
+        if not key:
+            return 0
+        with self._lock:
+            rec = self._pair_relations.setdefault(key, {"tolerance": 0, "state": "wary"})
+            new_tol = max(0, int(rec.get("tolerance", 0)) + int(delta))
+            rec["tolerance"] = new_tol
+            rec["state"] = pair_state_for_tolerance(new_tol)
+            return new_tol
+
+    def get_pair_state(self, char_a: str, char_b: str) -> str:
+        key = self._pair_key(char_a, char_b)
+        if not key:
+            return "wary"
+        with self._lock:
+            rec = self._pair_relations.get(key)
+            if not rec:
+                return "wary"
+            st = str(rec.get("state", "wary"))
+            return st if st in PAIR_STATES else pair_state_for_tolerance(int(rec.get("tolerance", 0)))
+
+    def set_pair_state(self, char_a: str, char_b: str, state: str) -> bool:
+        key = self._pair_key(char_a, char_b)
+        st = str(state or "").strip()
+        if not key or st not in PAIR_STATES:
+            return False
+        with self._lock:
+            rec = self._pair_relations.setdefault(key, {"tolerance": 0, "state": st})
+            rec["state"] = st
+            return True
+
+    def get_pair_relations_for(self, char_id: str) -> Dict[str, Dict[str, Any]]:
+        cid = str(char_id or "").strip()
+        if not cid:
+            return {}
+        out: Dict[str, Dict[str, Any]] = {}
+        with self._lock:
+            for key, rec in self._pair_relations.items():
+                a, _, b = key.partition(":")
+                if cid == a:
+                    other = b
+                elif cid == b:
+                    other = a
+                else:
+                    continue
+                tol = int(rec.get("tolerance", 0))
+                st = str(rec.get("state", "wary"))
+                if st not in PAIR_STATES:
+                    st = pair_state_for_tolerance(tol)
+                out[other] = {"tolerance": tol, "state": st}
+            return out
+
+    # ── 延时事件调度队列（TASK-012，随存档保存）────────────────
+    def schedule_after_days(
+        self,
+        due_day: int,
+        event_name: str,
+        payload: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        with self._lock:
+            queue = list(self._world.get("scheduled_days") or [])
+            queue.append({
+                "due_day": int(due_day),
+                "event": str(event_name),
+                "payload": dict(payload or {}),
+            })
+            self._world["scheduled_days"] = queue
+
+    def pop_due_day_events(self, current_day: int) -> List[Dict[str, Any]]:
+        with self._lock:
+            queue = list(self._world.get("scheduled_days") or [])
+            due: List[Dict[str, Any]] = []
+            keep: List[Dict[str, Any]] = []
+            for item in queue:
+                if int(item.get("due_day", 0)) <= int(current_day):
+                    due.append(dict(item))
+                else:
+                    keep.append(item)
+            self._world["scheduled_days"] = keep
+            return due
+
+    def next_event_epoch(self) -> int:
+        with self._lock:
+            n = int(self._world.get("event_epoch", 0) or 0) + 1
+            self._world["event_epoch"] = n
+            return n
+
+    def get_event_epoch(self) -> int:
+        with self._lock:
+            return int(self._world.get("event_epoch", 0) or 0)
+
+    def schedule_after_events(
+        self,
+        remaining: int,
+        event_name: str,
+        payload: Optional[Dict[str, Any]] = None,
+        born_epoch: int = 0,
+    ) -> None:
+        with self._lock:
+            queue = list(self._world.get("scheduled_events") or [])
+            queue.append({
+                "remaining": max(1, int(remaining)),
+                "event": str(event_name),
+                "payload": dict(payload or {}),
+                "born_epoch": int(born_epoch),
+            })
+            self._world["scheduled_events"] = queue
+
+    def tick_and_pop_after_events(self, completed_epoch: int) -> List[Dict[str, Any]]:
+        with self._lock:
+            queue = list(self._world.get("scheduled_events") or [])
+            due: List[Dict[str, Any]] = []
+            keep: List[Dict[str, Any]] = []
+            for item in queue:
+                if int(item.get("born_epoch", -1)) >= int(completed_epoch):
+                    keep.append(item)
+                    continue
+                rem = int(item.get("remaining", 1)) - 1
+                if rem <= 0:
+                    due.append(dict(item))
+                else:
+                    nxt = dict(item)
+                    nxt["remaining"] = rem
+                    keep.append(nxt)
+            self._world["scheduled_events"] = keep
+            return due
 
     # ── 玩家 ──────────────────────────────────────────────────
     def get_player(self, key: str, default: Any = None) -> Any:
@@ -512,6 +717,9 @@ class GameContext:
                 "characters": {
                     cid: ch.to_dict() for cid, ch in self._characters.items()
                 },
+                "pair_relations": {
+                    k: dict(v) for k, v in self._pair_relations.items()
+                },
                 "global_flags": {
                     ns: store.to_dict() for ns, store in self._global_flags.items()
                 },
@@ -524,13 +732,29 @@ class GameContext:
         with self._lock:
             if not isinstance(data, dict):
                 return
+            # 读档覆盖时间线时清除同局内存回调，防止旧存档闭包在已加载存档中误触发
+            self._temp.pop("after_days_cbs", None)
+            self._temp.pop("after_events_cbs", None)
             world = data.get("world")
             if isinstance(world, dict):
                 self._world.update(world)
-                # 老存档没有 companion 字段：必须显式归零，否则会把读档前
-                # 的同行者状态"带进"刚读的档（视觉/行为与存档不一致）
-                if "companion" not in world:
-                    self._world["companion"] = ""
+                # 老存档没有 companion / companions 字段：显式归零，避免把读档前同行者带进新档
+                if "companions" in world and isinstance(world["companions"], list):
+                    self.set_companions([str(x) for x in world["companions"]])
+                elif "companion" in world and world["companion"]:
+                    self.set_companions([str(world["companion"])])
+                else:
+                    self.set_companions([])
+                if not isinstance(self._world.get("scheduled_days"), list):
+                    self._world["scheduled_days"] = []
+                if not isinstance(self._world.get("scheduled_events"), list):
+                    self._world["scheduled_events"] = []
+                raw_epoch = self._world.get("event_epoch")
+                if not isinstance(raw_epoch, int) or isinstance(raw_epoch, bool):
+                    se = self._world["scheduled_events"]
+                    self._world["event_epoch"] = max(
+                        [int(i.get("born_epoch", 0)) for i in se if isinstance(i, dict)] or [0]
+                    )
             player = data.get("player")
             if isinstance(player, dict):
                 if isinstance(player.get("stats"), dict):
@@ -551,6 +775,18 @@ class GameContext:
                 self._global_flags = {
                     ns: FlagStore.from_dict(ns, d) for ns, d in flags.items()
                 }
+            pairs = data.get("pair_relations")
+            if isinstance(pairs, dict):
+                self._pair_relations = {
+                    str(k): {
+                        "tolerance": int(v.get("tolerance", 0)),
+                        "state": str(v.get("state", "wary")),
+                    }
+                    for k, v in pairs.items()
+                    if isinstance(v, dict)
+                }
+            else:
+                self._pair_relations = {}
             cflags = data.get("character_flags")
             if isinstance(cflags, dict):
                 self._character_flags = {

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import logging
+import random
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
@@ -57,33 +58,43 @@ def _apply_characters(ctx: GameContext, cm: CharacterModel) -> None:
 
 
 def sync_companion_location(bundle: "EngineBundle") -> None:
-    """让同行者跟着玩家走（移动 / 回家 / 读档 / 剧本改地点都要调）。
+    """让所有同行者跟着玩家走（移动 / 回家 / 读档 / 剧本改地点都要调）。"""
+    valid: list[str] = []
+    loc = bundle.ctx.get_location()
+    for cid in bundle.ctx.get_companions():
+        ch = bundle.ctx.get_character(cid)
+        if ch is None:
+            continue
+        ch.location = loc
+        valid.append(cid)
+    if valid != bundle.ctx.get_companions():
+        bundle.ctx.set_companions(valid)
 
-    同行者的 location 与玩家保持一致 —— Hub 只显示同场景角色，
-    不跟着走的话她会瞬间从所有列表里消失。
-    """
-    companion = bundle.ctx.get_companion()
-    if not companion:
-        return
-    ch = bundle.ctx.get_character(companion)
-    if ch is None:
-        bundle.ctx.set_companion("")   # 角色没了（剧本删了 YAML）→ 清掉状态
-        return
-    ch.location = bundle.ctx.get_location()
+
+def release_one_companion(bundle: "EngineBundle", char_id: str) -> str:
+    """结束指定角色的同行：她回自己的 base_location，返回被放开的角色 id。"""
+    cid = str(char_id or "").strip()
+    if not cid or not bundle.ctx.is_companion(cid):
+        return ""
+    ch = bundle.ctx.get_character(cid)
+    if ch is not None:
+        template = bundle.character_model.get_template(cid)
+        home = getattr(template, "base_location", "") if template else ""
+        ch.location = home or ch.location
+    bundle.ctx.remove_companion(cid)
+    return cid
 
 
 def release_companion(bundle: "EngineBundle") -> str:
-    """结束同行：她回自己的 base_location，返回被放开的角色 id。"""
-    companion = bundle.ctx.get_companion()
-    if not companion:
+    """结束全部同行：各自回 base_location，返回首个被放开的角色 id。"""
+    companions = bundle.ctx.get_companions()
+    if not companions:
         return ""
-    ch = bundle.ctx.get_character(companion)
-    if ch is not None:
-        template = bundle.character_model.get_template(companion)
-        home = getattr(template, "base_location", "") if template else ""
-        ch.location = home or ch.location
-    bundle.ctx.set_companion("")
-    return companion
+    first = companions[0]
+    for cid in companions:
+        release_one_companion(bundle, cid)
+    bundle.ctx.set_companions([])
+    return first
 
 
 def _apply_start_state(ctx: GameContext, settings: Optional[GameSettings]) -> None:
@@ -169,6 +180,8 @@ def init_engine(
     bundle.companions = CompanionBook(config_dir / "companion.yaml")
     for char_id, lines in loader.companion_greetings.items():
         bundle.companions.add_scenario_lines(char_id, lines)
+    for char_id, lines in loader.companion_sleep_partings.items():
+        bundle.companions.add_scenario_sleep_lines(char_id, lines)
 
     # 剧本里 world.set_location 之后要做两件系统动作：
     #   ① 同行者跟着走；② 按新地点推 BGM（剧本不必自己播歌）
@@ -180,11 +193,82 @@ def init_engine(
 
     # status.sync 用中文地点名（存档/状态栏不再显示 hakurei_shrine 这种 id）
     bundle.api.scene_names = bundle.scenes.name_of
+    # 互动历史记录用中文物品名（glowing_mushroom → 发光蘑菇）
+    bundle.api.item_names = bundle.catalog.item_name
     if not bundle.scenes.exists(settings.start_location):
         # 配置写错地点时明确报出来，否则玩家会落在"未知地点"（Hub 无角色/无移动）
         logger.warning(
             "game.start_location=%s 不在场景表里（可用: %s）",
             settings.start_location, bundle.scenes.all_ids(),
         )
+    # on_day_begin 动态调度：偏好/好感/留宿优先级排序 + 离地早停 + 当天多次触发防重入
+    def _day_begin_pre(ev_ctx: Any) -> None:
+        ev_ctx.data["start_location"] = ctx.get_location()
+        api.morning_pause_on_clear = True
+
+    def _day_begin_sort(subs: list, ev_ctx: Any) -> list:
+        day = ctx.get_day()
+        wake_set: set[str] = set()
+        if ctx.get_global_flag("daily", "wake_day", 0) == day:
+            wt_single = str(ctx.get_global_flag("daily", "wake_target", "") or "").strip()
+            if wt_single:
+                wake_set.add(wt_single)
+            wt_multi = str(ctx.get_global_flag("daily", "wake_targets", "") or "").strip()
+            if wt_multi:
+                for x in wt_multi.split(","):
+                    sx = x.strip()
+                    if sx:
+                        wake_set.add(sx)
+        mode = str(ctx.get_global_flag("pref", "event_priority_mode", "preference") or "preference")
+        pref_char = str(ctx.get_global_flag("pref", "preferred_char", "") or "")
+
+        def _sort_key(idx: int, sub: Any) -> tuple:
+            if not sub.meta.get("is_morning"):
+                return (sub.priority.value, 0, 0, 0, 0, -idx)
+            cid = str(sub.meta.get("char", "") or "")
+            in_wake = 1 if cid in wake_set else 0
+            rel = ctx.get_character_relation(cid) if cid else 0
+            raw_w = ctx.get_global_flag("pref", f"weight_{cid}", 0) if cid else 0
+            try:
+                weight = int(raw_w or 0)
+            except (ValueError, TypeError):
+                weight = 0
+            if mode == "relation":
+                primary, secondary = rel + weight, 0
+            elif mode == "random":
+                primary, secondary = 0, 0
+            else:
+                primary = 1 if (pref_char and cid == pref_char) else 0
+                secondary = rel + weight
+            return (sub.priority.value, 1, in_wake, primary, secondary, random.random())
+
+        pairs = [(_sort_key(i, s), s) for i, s in enumerate(subs)]
+        pairs.sort(key=lambda item: item[0], reverse=True)
+        return [s for _, s in pairs]
+
+    def _day_begin_post(_sub: Any, ev_ctx: Any) -> None:
+        start_loc = ev_ctx.data.get("start_location")
+        if start_loc and ctx.get_location() != start_loc:
+            ev_ctx.stop_propagation()
+
+    def _day_begin_finish(ev_ctx: Any) -> None:
+        api.morning_pause_on_clear = False
+        if getattr(ev_ctx, "_aborted", False):
+            return
+        day = ctx.get_day()
+        if (
+            ctx.get_global_flag("daily", "morning_count_day", 0) == day
+            and int(ctx.get_global_flag("daily", "morning_count", 0) or 0) > 0
+        ):
+            ctx.set_global_flag("daily", "morning_done", day)
+
+    bus.set_event_hooks(
+        "on_day_begin",
+        pre_fn=_day_begin_pre,
+        sort_fn=_day_begin_sort,
+        post_fn=_day_begin_post,
+        finish_fn=_day_begin_finish,
+    )
+
     logger.info("全局配置: %s", settings.to_dict())
     return bundle

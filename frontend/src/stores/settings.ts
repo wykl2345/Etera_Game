@@ -14,6 +14,10 @@ export interface Settings {
   fontSize: 'small' | 'medium' | 'large'
   /** 音乐音量 0-1 */
   musicVolume: number
+  /** 是否开启 QTE 限时倒计时 */
+  qteTimerEnabled: boolean
+  /** 每日最大早安事件触发数量（0 = 不限） */
+  maxMorningEvents: number
 }
 
 const STORAGE_KEY = 'etera-settings'
@@ -24,6 +28,8 @@ export const DEFAULT_SETTINGS: Settings = {
   typewriterEnabled: true,
   fontSize: 'medium',
   musicVolume: 0.8,
+  qteTimerEnabled: true,
+  maxMorningEvents: 2,
 }
 
 function load(): Settings {
@@ -54,9 +60,12 @@ export const useSettingsStore = defineStore('settings', {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
           textSpeed: this.textSpeed,
+          lineDelay: this.lineDelay,
           typewriterEnabled: this.typewriterEnabled,
           fontSize: this.fontSize,
           musicVolume: this.musicVolume,
+          qteTimerEnabled: this.qteTimerEnabled,
+          maxMorningEvents: this.maxMorningEvents,
         }))
       } catch {
         // localStorage 不可用时静默

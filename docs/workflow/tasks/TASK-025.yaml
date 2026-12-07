@@ -1,0 +1,139 @@
+schema_version: 1
+id: TASK-025
+title: 早安多触发上限、事件优先级排序与人里恋爱仙人
+type: feature
+risk: normal
+priority: normal
+status: DONE
+spec_revision: 1
+spec_ref: null
+objective: 支持设置每日最大早安事件触发数量（game.settings 协议同步），实现留宿/偏好角色/好感+自定义权重/随机的早安优先级动态排序与离地外出阻断机制，并在人里市集增加不耗体力不耗时段的「恋爱仙人」常驻动作以配置偏好与权重。
+non_goals: []
+dependencies: []
+required_skills:
+- project-development-workflow
+- etera-story-writer
+context_refs:
+- protocol/ws_schema.json
+- backend/engine/event_bus.py
+- backend/engine/bootstrap.py
+- backend/engine/loader.py
+- backend/ws_gateway.py
+- Data/scenarios/characters/reimu/morning.lua
+- Data/scenarios/characters/marisa/morning.lua
+scope:
+  allowed_paths:
+  - protocol/ws_schema.json
+  - backend/engine/**
+  - backend/ws_gateway.py
+  - backend/tests/**
+  - frontend/src/**
+  - Data/scenarios/characters/reimu/morning.lua
+  - Data/scenarios/characters/marisa/morning.lua
+  - Data/scenarios/daily/love_fairy.lua
+  protected_paths:
+  - DSL.txt
+  - CONTEXT.md
+  - AGENTS.md
+  allowed_actions:
+  - edit
+  - test
+  constraints:
+  - git commit / push / merge 须用户单独授权
+acceptance:
+- id: AC-01
+  criterion: 每日早安上限、动态优先级排序、外出离地阻断与恋爱仙人按钮全覆盖单测与前后端契约测试，verify --profile all 通过
+  method: python tools/verify.py --profile all
+- id: AC-02
+  criterion: 实机设置早安上限并在市集与恋爱仙人调整偏好后，多人共寝与日常清晨按优先级依次触发且被邀出门后不再触发后续对话
+  method: 用户实机验收
+verification:
+  commands:
+  - python tools/verify.py --profile all --emit-evidence TASK-025
+  independent_review_required: true
+  human_acceptance_required: true
+approval:
+  granted: true
+  by: user
+  at: '2026-12-07T00:40:18+08:00'
+  source: 'user chat approval (2026-12-07T00:40:18+08:00: 授权修改 ws_schema.json 并执行早安优先级排序、上限设置与恋爱仙人)'
+  spec_revision: 1
+  scope_snapshot:
+    allowed_paths:
+    - protocol/ws_schema.json
+    - backend/engine/**
+    - backend/ws_gateway.py
+    - backend/tests/**
+    - frontend/src/**
+    - Data/scenarios/characters/reimu/morning.lua
+    - Data/scenarios/characters/marisa/morning.lua
+    - Data/scenarios/daily/love_fairy.lua
+    allowed_actions:
+    - edit
+    - test
+publication:
+  by: user
+  at: '2026-12-07T00:40:18+08:00'
+execution:
+  owner: antigravity-agent
+  started_at: '2026-12-07T00:45:00+08:00'
+  base_commit: 9595ea9
+  branch: main
+  workspace: /home/eterk/projects/EE1
+  checkpoint: completed
+blocker: null
+result:
+  summary: 新增设置项每日最大早安事件上限（game.settings 协议同步）、EventBus 动态调度钩子实现留宿/偏好/好感+权重/随机排序及离地外出阻断、多早安事件切换前「继续清晨」防吞字衔接，并在市集新增不耗体力不耗时段的「恋爱仙人」常驻动作；首轮独立审查指出多早安 ui.clear 吞字、神社背景与测试覆盖问题（FAIL），修复后二轮复审 PASS。
+  changed_paths:
+  - protocol/ws_schema.json
+  - backend/engine/event_bus.py
+  - backend/engine/loader.py
+  - backend/engine/bootstrap.py
+  - backend/engine/api_bridge.py
+  - backend/ws_gateway.py
+  - backend/tests/test_companion.py
+  - backend/tests/test_ws_gateway.py
+  - frontend/src/stores/settings.ts
+  - frontend/src/components/SettingsPanel.vue
+  - frontend/src/stores/game.ts
+  - frontend/src/stores/game.test.ts
+  - Data/scenarios/characters/reimu/morning.lua
+  - Data/scenarios/characters/marisa/morning.lua
+  - Data/scenarios/daily/love_fairy.lua
+  commit: null
+  diff_ref: working-tree
+  evidence_ref: docs/workflow/evidence/TASK-025.yaml
+  known_issues: []
+review:
+  by: research-subagent
+  independence: INDEPENDENT
+  verdict: PASS
+  revision: 1
+  evidence_ref: docs/workflow/evidence/TASK-025.yaml
+closure:
+  accepted_by: user
+  accepted_at: '2026-12-07T12:54:03+08:00'
+  accepted_revision: 1
+  accepted_artifact: working-tree
+  waivers: []
+  delivered_ref: working-tree
+  closed_at: '2026-12-07T12:55:00+08:00'
+history:
+- from: DRAFT
+  to: RUNNING
+  by: antigravity-agent
+  at: '2026-12-07T00:45:00+08:00'
+  reason: 按用户授权立项并启动 TASK-025（早安多触发上限、优先级排序与恋爱仙人）
+  evidence_ref: null
+- from: RUNNING
+  to: ACCEPTANCE
+  by: antigravity-agent
+  at: '2026-12-07T01:02:00+08:00'
+  reason: 完成全部改动及二轮独立审查缺陷修复，全量 7 项门禁与独立审查 PASS，提交用户验收
+  evidence_ref: docs/workflow/evidence/TASK-025.yaml
+- from: ACCEPTANCE
+  to: DONE
+  by: user
+  at: '2026-12-07T12:54:03+08:00'
+  reason: 用户实机验收通过，批准归档
+  evidence_ref: docs/workflow/evidence/TASK-025.yaml

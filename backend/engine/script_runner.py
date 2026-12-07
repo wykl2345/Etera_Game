@@ -71,6 +71,7 @@ class ScriptScheduler:
         self._state = ScriptState.IDLE
         self._current: Optional[ScriptInfo] = None
         self._pending: Dict[str, Future] = {}
+        self._pending_msgs: Dict[str, Dict[str, Any]] = {}
         self._lock = threading.RLock()
         self._aborted = False
         self._history: List[ScriptInfo] = []
@@ -89,22 +90,31 @@ class ScriptScheduler:
     def is_waiting(self) -> bool:
         return self._state == ScriptState.WAITING_INPUT
 
+    def get_pending_prompt(self) -> Optional[Dict[str, Any]]:
+        """返回当前仍在等待玩家回答的最新阻塞指令（供断线重连恢复）。"""
+        with self._lock:
+            if not self._pending_msgs:
+                return None
+            latest = list(self._pending_msgs.values())[-1]
+            return dict(latest)
+
     # ── 阻塞指令（脚本线程内调用）─────────────────────────────
     def ask_choice(self, options: List[str]) -> int:
         """发 ui.ask_choice 并阻塞脚本线程，直到 resolve_wait 恢复。"""
         req_id = uuid.uuid4().hex
         fut: Future = Future()
+        msg = {"type": "ui.ask_choice", "requestId": req_id, "payload": {"options": options}}
         with self._lock:
             self._pending[req_id] = fut
+            self._pending_msgs[req_id] = msg
             self._state = ScriptState.WAITING_INPUT
-        self.output.send(
-            {"type": "ui.ask_choice", "requestId": req_id, "payload": {"options": options}}
-        )
+        self.output.send(msg)
         try:
             result = fut.result()  # 阻塞脚本线程
         finally:
             with self._lock:
                 self._pending.pop(req_id, None)
+                self._pending_msgs.pop(req_id, None)
                 self._state = ScriptState.RUNNING
         if self._aborted:
             raise ScriptAbortedError("脚本被中止")
@@ -113,18 +123,22 @@ class ScriptScheduler:
     def ask_input(self, prompt: str, default: str = "", max_length: int = 100) -> str:
         req_id = uuid.uuid4().hex
         fut: Future = Future()
+        msg = {
+            "type": "ui.ask_input",
+            "requestId": req_id,
+            "payload": {"prompt": prompt, "default": default, "max_length": max_length},
+        }
         with self._lock:
             self._pending[req_id] = fut
+            self._pending_msgs[req_id] = msg
             self._state = ScriptState.WAITING_INPUT
-        self.output.send(
-            {"type": "ui.ask_input", "requestId": req_id,
-             "payload": {"prompt": prompt, "default": default, "max_length": max_length}}
-        )
+        self.output.send(msg)
         try:
             result = fut.result()
         finally:
             with self._lock:
                 self._pending.pop(req_id, None)
+                self._pending_msgs.pop(req_id, None)
                 self._state = ScriptState.RUNNING
         if self._aborted:
             raise ScriptAbortedError("脚本被中止")
@@ -134,18 +148,22 @@ class ScriptScheduler:
         """触发小游戏（阻塞）：发 minigame.start 挂起脚本，等前端回传结果。"""
         req_id = uuid.uuid4().hex
         fut: Future = Future()
+        msg = {
+            "type": "minigame.start",
+            "requestId": req_id,
+            "payload": {"game_id": game_id, "options": options or {}},
+        }
         with self._lock:
             self._pending[req_id] = fut
+            self._pending_msgs[req_id] = msg
             self._state = ScriptState.WAITING_INPUT
-        self.output.send(
-            {"type": "minigame.start", "requestId": req_id,
-             "payload": {"game_id": game_id, "options": options or {}}}
-        )
+        self.output.send(msg)
         try:
             result = fut.result()
         finally:
             with self._lock:
                 self._pending.pop(req_id, None)
+                self._pending_msgs.pop(req_id, None)
                 self._state = ScriptState.RUNNING
         if self._aborted:
             raise ScriptAbortedError("脚本被中止")
@@ -178,6 +196,7 @@ class ScriptScheduler:
             self._aborted = True
             pending = list(self._pending.items())
             self._pending.clear()
+            self._pending_msgs.clear()
             self._state = ScriptState.IDLE
         for _req_id, fut in pending:
             if not fut.done():

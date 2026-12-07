@@ -41,7 +41,7 @@ CHOICE_MIN, CHOICE_MAX = 2, 12
 TIERS = {
     "主线": {"lines": (20, 28), "menus": (2, 2)},
     "日常": {"lines": (6, 14), "menus": (0, 2)},
-    "话题库": {"lines": None, "menus": (1, 1)},
+    "话题库": {"lines": None, "menus": (1, 3)},
 }
 # 话题库单条 2~9 行；分支/多场景文件按分支计（上限 ×2）
 TOPIC_LINES = (2, 9)
@@ -123,8 +123,8 @@ def iter_ui_text(src: str) -> Iterator[tuple[int, str, str | None, bool]]:
 
 
 def iter_bank_lines(src: str) -> Iterator[tuple[int, str, str]]:
-    """话题表行：{"R"|"N"|"H", "..."} → (行号, 代码, 文本)。"""
-    for m in re.finditer(r"\{\s*\"([RNH])\"\s*,\s*\"", src):
+    """话题表行：{"R"|"M"|"N"|"H", "..."} → (行号, 代码, 文本)。"""
+    for m in re.finditer(r"\{\s*\"([RMNH])\"\s*,\s*\"", src):
         lineno = src.count("\n", 0, m.start()) + 1
         code = m.group(1)
         lits = _str_literals(src, m.end() - 1)
@@ -147,7 +147,7 @@ def topic_line_counts(src: str) -> list[tuple[int, int]]:
                 depth -= 1
             i += 1
         block = src[m.end():i]
-        n = len(re.findall(r"\{\s*\"[RNH]\"", block))
+        n = len(re.findall(r"\{\s*\"[RMNH]\"", block))
         counts.append((start_line, n))
     return counts
 
@@ -230,10 +230,13 @@ def check_file(path: Path, root: Path) -> list[str]:
                 err(line.lineno, "多项结算之间用全角空格「　」分隔")
         if color == "yellow":
             yellow.append(line)
-        # 话题表 R 行不要重复名字前缀
+        # 话题表 R/M 行不要重复名字前缀
         if tier == "话题库" and color == CHAR_COLORS.get("灵梦") and DIALOGUE_RE.match(text):
             if text.startswith(("灵梦：", "灵梦:")):
                 err(line.lineno, "话题表 R 行不要写名字前缀（display() 会自动拼）")
+        if tier == "话题库" and color == CHAR_COLORS.get("魔理沙") and DIALOGUE_RE.match(text):
+            if text.startswith(("魔理沙：", "魔理沙:")):
+                err(line.lineno, "话题表 M 行不要写名字前缀（display() 会自动拼）")
 
     # 黄线：每文件至多 2 处（盖章 + 收尾强调）
     if len(yellow) > 2:
@@ -278,7 +281,7 @@ def check_file(path: Path, root: Path) -> list[str]:
 
 
 def _bank_color(code: str) -> str:
-    return {"R": "pink", "N": "white", "H": ""}[code]
+    return {"R": "pink", "M": "orange", "N": "white", "H": ""}[code]
 
 
 def _is_auto_event(src: str) -> bool:

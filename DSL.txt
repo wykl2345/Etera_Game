@@ -1,6 +1,6 @@
 ================================================================================
             Etera_Game Lua DSL 指令参考手册
-            引擎版本: 2.2.0  最后更新: 2026-11-14（共 55 条指令）
+            引擎版本: 2.2.0  最后更新: 2026-12-05（共 62 条指令）
 ================================================================================
 
 本文档列出了Lua事件脚本中可用的全部API指令。与 Python api_bridge.py 一一对应，
@@ -50,6 +50,10 @@ priority 可选值：low / normal / high / critical（默认 normal）。
             require_time = "night",    -- 只在此时段出现（morning/afternoon/evening/night/dawn）
             require_day_min = 5,       -- 天数下限（游戏第 5 天起才出现）
 
+            -- 【位置与同行条件：不满足就隐藏按钮】
+            require_scene = "hakurei_shrine",          -- 只在指定地点出现（字符串或地点列表）
+            require_companion = true,                  -- true(需同行) / false(需独自) / "reimu" / {"reimu","marisa"}
+
             -- 【约会类：写了这一行，入口会被提到主角行动栏并高亮】
             -- 值是"发起地点"（scenes.yaml 的地点 id）。要求：同行者就是该角色、
             -- 且玩家正处在这个地点，才出现（ADR-0013）。
@@ -57,6 +61,9 @@ priority 可选值：low / normal / high / critical（默认 normal）。
         },
         execute = function() ... end
     }
+
+如果不写 char（或设为 ""）且声明了 require_scene，则注册为「当前地点动作」
+（scene_actions），独立显示在 Hub 的地点行动栏中（如魔法森林「采集」、自宅「自主锻炼」）。
 
 三条判定规则（重要）：
   · 条件不满足（好感/flag/时段/天数/角色不在本场景）→ **按钮不显示**
@@ -169,7 +176,7 @@ require_day_min 是"按天解锁"，require_flag 是"按剧情解锁"：日常�
   剧本读到「wake_target 等于自己 + wake_day 等于今天」时，**跳过概率判定、100% 触发**。
 - 约会入口用 `hub.date_scene = "<地点 id>"` 声明（见一.5）；引擎保证同行者与地点都满足才出现。
 
-> 只有一个同行者栏位（`world.companion`，随存档保存）；多同行者尚未实现。
+> 同行者为列表（`world.companions`，随存档保存；`world.companion` 保留为首位同行者的兼容字段），见 `world.get_companions()`。
 
 --------------------------------------------------------------------------------
 二、UI 类 (ui.*) — 显示、输入、音效
@@ -445,6 +452,22 @@ data.get_item_count(item_id)
     获取物品数量。
     返回 : number
 
+data.get_pair_tolerance(char_a, char_b)
+    获取两位角色之间的容忍度数值（默认 0）。
+    返回 : number
+
+data.modify_pair_tolerance(char_a, char_b, delta)
+    增减两位角色之间的容忍度（下限 0），自动同步默契阶段，返回新值。
+    返回 : number
+
+data.get_pair_state(char_a, char_b)
+    获取两位角色之间的当前关系状态（"wary" 警惕 / "tolerant" 默许 / "harmonious" 融洽）。
+    返回 : string
+
+data.set_pair_state(char_a, char_b, state)
+    显式设置两位角色之间的关系状态（"wary" / "tolerant" / "harmonious"）。
+    返回 : bool
+
 
 --------------------------------------------------------------------------------
 四、世界状态类 (world.*) — 时间、位置
@@ -470,6 +493,14 @@ world.set_time(time)
 world.get_location()
     获取当前位置ID。
     返回 : string
+
+world.get_companion()
+    获取主同行者角色 ID（独自行动时返回空串 ""）。
+    返回 : string
+
+world.get_companions()
+    获取全部同行者角色 ID 列表（1-based Lua table，支持 # 与 ipairs）。
+    返回 : table
 
 world.set_location(location)
     设置当前位置。
@@ -501,13 +532,19 @@ event.listen(event_name, handler)
         end)
     注意：同一事件可注册多个 handler，按优先级/注册顺序依次调用。
 
-event.after_days(days, callback)
-    安排 N 天后执行回调。
-    days     : number  延后天数
-    callback : function 到期执行的回调
-    注：**尚未实现**。目前只把回调登记进 ctx.temp（不存档），不会自动触发，
-        调用时引擎会打一条 WARNING。需要"几天后再说"的剧情，现在请用
-        data.set_flag 记日期 + Hub 的 require_day_min 或剧本内的天数比较来实现。
+event.after_days(days, target, payload?)
+    安排 N 天后触发（游戏推进到第 current_day + N 天早晨时在游戏线程执行）。
+    days    : number           延后天数（≥ 1）
+    target  : string|function  推荐传自定义事件名字符串（如 "custom:reimu_visit"，
+                               可随存档持久化并恢复）；也兼容直接传 Lua 回调函数
+                               （仅当前会话内存有效，不随存档保存）。
+    payload : table?           当 target 为事件名字符串时，透传给监听者的 ctx.data
+
+event.after_events(count, target, payload?)
+    安排经过 N 次玩家主动触发的 Hub/自定义事件后触发。
+    count   : number           经过的事件次数（≥ 1）
+    target  : string|function  事件名字符串（可随存档持久化）或同局内 Lua 回调函数
+    payload : table?           当 target 为事件名字符串时，透传给监听者的 ctx.data
 
 
 --------------------------------------------------------------------------------
@@ -638,14 +675,21 @@ minigame.start(game_id, options?)
   ✓ data.add_item(id, count?)
   ✓ data.remove_item(id, count?)
   ✓ data.get_item_count(id) → number
+  ✓ data.get_pair_tolerance(char_a, char_b) → number
+  ✓ data.modify_pair_tolerance(char_a, char_b, delta) → number
+  ✓ data.get_pair_state(char_a, char_b) → string
+  ✓ data.set_pair_state(char_a, char_b, state) → bool
   ✓ world.get_day() → number
   ✓ world.set_day(day)
   ✓ world.get_time() → string
   ✓ world.set_time(time)
   ✓ world.get_location() → string
   ✓ world.set_location(loc)
+  ✓ world.get_companion() → string
+  ✓ world.get_companions() → table
   ✓ event.emit(name, payload?)
-  ✓ event.after_days(days, callback)
+  ✓ event.after_days(days, target, payload?)
+  ✓ event.after_events(count, target, payload?)
   ✓ event.listen(name, handler)
   ✓ util.random() → number
   ✓ util.random_range(min, max) → number

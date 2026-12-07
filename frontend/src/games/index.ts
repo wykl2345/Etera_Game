@@ -4,6 +4,7 @@
  */
 import type { Component } from 'vue'
 import SlimeBattle from './SlimeBattle.vue'
+import SleepQte from './SleepQte.vue'
 
 export interface MinigameDef {
   /** 唯一 id（DSL 用 minigame.start("id") 触发） */
@@ -14,6 +15,7 @@ export interface MinigameDef {
 
 export const minigames: MinigameDef[] = [
   { id: 'slime_battle', title: '史莱姆战斗', component: SlimeBattle },
+  { id: 'sleep_qte', title: '修罗场应对', component: SleepQte },
 ]
 
 export function findMinigame(id: string): MinigameDef | undefined {

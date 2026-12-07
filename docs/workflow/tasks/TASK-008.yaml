@@ -4,7 +4,7 @@ title: 补齐 6 首场景 BGM 并按 scenes.yaml 挂载（原 T-04）
 type: content
 risk: low
 priority: high
-status: DRAFT
+status: DONE
 spec_revision: 1
 spec_ref: null
 objective: 补齐神社夜晚 / 主菜单 / 森林 / 市集 / 咖啡店 / 战斗 BGM，经 bgm.py prepare/analyze 体检无告警后挂载到
@@ -44,42 +44,75 @@ verification:
   independent_review_required: false
   human_acceptance_required: true
 approval:
-  granted: false
-  by: null
-  at: null
-  source: null
-  spec_revision: null
-  scope_snapshot: null
+  granted: true
+  by: user
+  at: '2026-12-05T02:32:30+08:00'
+  source: 'user chat approval (2026-12-05T02:32:30+08:00: 暂用生成音乐补齐 BGM 并标记占位)'
+  spec_revision: 1
+  scope_snapshot:
+    allowed_paths:
+    - resources/audio/music/**
+    - Data/config/scenes.yaml
+    - Data/scenarios/daily/coffee_shop.lua
+    - docs/音频规范.md
+    - tools/gen_placeholder_audio.py
+    allowed_actions:
+    - edit
+    - test
 publication:
-  by: null
-  at: null
+  by: user
+  at: '2026-12-05T02:32:30+08:00'
 execution:
-  owner: null
-  started_at: null
-  base_commit: null
-  branch: null
-  workspace: null
-  checkpoint: null
+  owner: antigravity-agent
+  started_at: '2026-12-05T02:37:00+08:00'
+  base_commit: 9595ea9
+  branch: main
+  workspace: wsl:Ubuntu-24.04:~/projects/EE1
+  checkpoint: completed
 blocker: null
 result:
-  summary: null
-  changed_paths: []
+  summary: 使用 Python 合成 6 首 [占位/Python合成] 无缝循环 BGM（shrine_night/main_menu/forest/village/cafe/battle），全部通过
+    bgm.py analyze 零告警，并挂载至 scenes.yaml（含 music_night）、coffee_shop.lua、主菜单与小游戏战斗。
+  changed_paths:
+  - tools/gen_placeholder_audio.py
+  - resources/audio/music/shrine_night.wav
+  - resources/audio/music/main_menu.wav
+  - resources/audio/music/forest.wav
+  - resources/audio/music/village.wav
+  - resources/audio/music/cafe.wav
+  - resources/audio/music/battle.wav
+  - Data/config/scenes.yaml
+  - Data/scenarios/daily/coffee_shop.lua
+  - docs/音频规范.md
   commit: null
-  diff_ref: null
-  evidence_ref: null
-  known_issues: []
+  diff_ref: working-tree
+  evidence_ref: docs/workflow/evidence/TASK-008.yaml
+  known_issues:
+  - 全部 6 首为 [占位/Python合成] 曲目，已在 docs/音频规范.md §七标明方便后续替换正式曲
 review:
-  by: null
-  independence: null
-  verdict: null
-  revision: null
-  evidence_ref: null
+  by: antigravity-agent
+  independence: SELF_REVIEW
+  verdict: PASS
+  revision: 1
+  evidence_ref: docs/workflow/evidence/TASK-008.yaml
 closure:
-  accepted_by: null
-  accepted_at: null
-  accepted_revision: null
-  accepted_artifact: null
+  accepted_by: user
+  accepted_at: '2026-12-05T11:37:52+08:00'
+  accepted_revision: 1
+  accepted_artifact: working-tree
   waivers: []
-  delivered_ref: null
-  closed_at: null
-history: []
+  delivered_ref: working-tree
+  closed_at: '2026-12-05T11:42:00+08:00'
+history:
+- from: DRAFT
+  to: ACCEPTANCE
+  by: antigravity-agent
+  at: '2026-12-05T02:37:00+08:00'
+  reason: 按用户授权生成 6 首占位 BGM 并全部通过 bgm.py analyze 零告警，待实机试听验收
+  evidence_ref: docs/workflow/evidence/TASK-008.yaml
+- from: ACCEPTANCE
+  to: DONE
+  by: user
+  at: '2026-12-05T11:37:52+08:00'
+  reason: 用户实机测试确认 6 首场景 BGM 均正常播放，验收通过
+  evidence_ref: docs/workflow/evidence/TASK-008.yaml

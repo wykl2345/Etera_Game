@@ -63,7 +63,7 @@ watch(
       confirmed.value = flow.length
       revealed.value = flow.map((l) => l.text.length)
       activeIdx.value = -1
-      showContinue.value = false
+      showContinue.value = store.eventFinished && !store.choice && !store.input
       store.textIdle = true
       scrollToBottom()
       return

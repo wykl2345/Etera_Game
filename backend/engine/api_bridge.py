@@ -1,6 +1,6 @@
 """API 白名单（API Bridge）—— Lua 沙箱中唯一可调用的受限指令集。
 
-指令集共 **55 个** API（15 ui + 25 data + 3 event + 5 util + 6 world + 1 minigame），以 DSL.txt 为准。
+指令集共 **62 个** API（15 ui + 29 data + 4 event + 5 util + 8 world + 1 minigame），以 DSL.txt 为准。
 阻塞指令（ask_choice/ask_input）经 scheduler 挂起/恢复（asyncio Future，见 script_runner）。
 """
 from __future__ import annotations
@@ -21,7 +21,9 @@ TEXT_COLORS = {
 
 # 互动历史里显示的属性中文名
 STAT_LABELS: Dict[str, str] = {
-    "hp": "生命", "mp": "法力", "stamina": "体力",
+    "hp": "生命", "max_hp": "最大生命",
+    "mp": "法力", "max_mp": "最大法力",
+    "stamina": "体力", "max_stamina": "最大体力",
     "money": "金钱", "exp": "经验", "level": "等级",
     "relation": "好感度",
 }
@@ -71,10 +73,14 @@ class LuaAPI:
         self._sandbox = sandbox
         # 场景 id → 显示名（bootstrap 在场景表加载后注入；未注入时退回 id）
         self.scene_names: Optional[Callable[[str], str]] = None
+        # 物品 id → 显示名（bootstrap 在物品目录加载后注入；未注入时退回 id）
+        self.item_names: Optional[Callable[[str], str]] = None
         # 剧本改地点后的系统动作（同行者跟随 / 换 BGM）：bootstrap 注入 (old, new)
         self.location_hook: Optional[Callable[[str, str], None]] = None
         # 互动历史记录上下文（data.log_start 开启，log_commit 提交）
         self._log_ctx: Optional[Dict[str, Any]] = None
+        # on_day_begin 连续多场早安之间切屏前暂停等待确认（由 bootstrap 生命周期开关）
+        self.morning_pause_on_clear: bool = False
 
     # ── Lua 值转换 ────────────────────────────────────────────
     def _lua_table(self, seq: Any) -> Any:
@@ -140,10 +146,15 @@ class LuaAPI:
                 "add_item": self._data_add_item,
                 "remove_item": self._data_remove_item,
                 "get_item_count": self._data_get_item_count,
+                "get_pair_tolerance": self._data_get_pair_tolerance,
+                "modify_pair_tolerance": self._data_modify_pair_tolerance,
+                "get_pair_state": self._data_get_pair_state,
+                "set_pair_state": self._data_set_pair_state,
             },
             "event": {
                 "emit": self._event_emit,
                 "after_days": self._event_after_days,
+                "after_events": self._event_after_events,
                 "listen": self._event_listen,
             },
             "minigame": {
@@ -163,6 +174,8 @@ class LuaAPI:
                 "set_time": self._world_set_time,
                 "get_location": self._world_get_location,
                 "set_location": self._world_set_location,
+                "get_companion": self._world_get_companion,
+                "get_companions": self._world_get_companions,
             },
         }
 
@@ -200,6 +213,8 @@ class LuaAPI:
         )
 
     def _ui_clear(self) -> None:
+        if self.morning_pause_on_clear:
+            self._scheduler.ask_choice(["继续清晨"])
         self._scheduler.output.send({"type": "ui.clear", "payload": {}})
 
     def _ui_show_image(self, name: str, position: str = "center", fade: bool = True) -> None:
@@ -434,10 +449,11 @@ class LuaAPI:
             if delta:
                 parts.append(f"{STAT_LABELS.get(key, key)}{delta:+d}")
         for item_id, cnt in ctx["items"].items():
+            label = self.item_names(item_id) if self.item_names else item_id
             if cnt > 0:
-                parts.append(f"获得{item_id}×{cnt}")
+                parts.append(f"获得{label}×{cnt}")
             elif cnt < 0:
-                parts.append(f"失去{item_id}×{-cnt}")
+                parts.append(f"失去{label}×{-cnt}")
         changes = "，".join(parts) if parts else "无变化"
         self._ctx.add_character_history(ctx["char"], {
             "day": self._ctx.get_day(),
@@ -549,25 +565,148 @@ class LuaAPI:
     def _data_get_item_count(self, item_id: str) -> int:
         return self._ctx.get_item_count(str(item_id))
 
-    # ══════════════════ event.（3）══════════════════════
+    # ── 角色间容忍度与关系状态（TASK-013）────────────────────
+    def _data_get_pair_tolerance(self, char_a: str, char_b: str) -> int:
+        return self._ctx.get_pair_tolerance(str(char_a), str(char_b))
+
+    def _data_modify_pair_tolerance(self, char_a: str, char_b: str, delta: Any) -> int:
+        new_val = self._ctx.modify_pair_tolerance(str(char_a), str(char_b), int(delta))
+        self._push_status()
+        return new_val
+
+    def _data_get_pair_state(self, char_a: str, char_b: str) -> str:
+        return self._ctx.get_pair_state(str(char_a), str(char_b))
+
+    def _data_set_pair_state(self, char_a: str, char_b: str, state: str) -> bool:
+        ok = self._ctx.set_pair_state(str(char_a), str(char_b), str(state))
+        if ok:
+            self._push_status()
+        return ok
+
+    # ══════════════════ event.（4）══════════════════════
+    def begin_event_step(self) -> int:
+        """开启一次玩家触发事件计数周期，返回当前持久化 epoch。"""
+        return self._ctx.next_event_epoch()
+
     def _event_emit(self, event_name: str, payload: Optional[Dict[str, Any]] = None) -> None:
         kwargs = _to_dict(payload) if payload is not None else {}
         self._bus.emit(str(event_name), **kwargs)
 
-    def _event_after_days(self, days: int, callback: Callable) -> None:
-        """延时事件 —— **尚未实现**，只登记不触发（诚实告警，避免写手误以为会跑）。
+    def _event_after_days(
+        self,
+        days: int,
+        target: Any,
+        payload: Optional[Dict[str, Any]] = None,
+    ) -> bool:
+        """安排 N 天后触发：支持可存档的事件名字符串与同局内 Lua 闭包回调。"""
+        d = max(1, int(days))
+        trigger_day = self._ctx.get_day() + d
+        if isinstance(target, str):
+            ev_name = target.strip()
+            if not ev_name:
+                return False
+            pl = _to_dict(payload) if payload is not None else {}
+            self._ctx.schedule_after_days(trigger_day, ev_name, pl)
+            logger.info("event.after_days 已登记第 %d 天触发事件 %s（随存档保存）", trigger_day, ev_name)
+            return True
+        if callable(target):
+            cbs = list(self._ctx.get_temp("after_days_cbs") or [])
+            cbs.append({"due_day": trigger_day, "callback": target})
+            self._ctx.set_temp("after_days_cbs", cbs)
+            logger.info("event.after_days 已登记第 %d 天内存回调（同局有效，不随存档持久化）", trigger_day)
+            return True
+        logger.warning("event.after_days 参数无效: %r", target)
+        return False
 
-        历史上它静默写进 temp 就返回：写手以为「3 天后自动触发」，实际永远不触发，
-        且 temp 不入存档，读档后连登记都没了。现在调用会打一条 WARNING；
-        真要落地需要「天推进时扫描到期回调」的驱动器，属于功能项（见审计文档待办）。
-        """
-        trigger_day = self._ctx.get_day() + int(days)
-        key = f"delayed_event_{time.monotonic_ns()}"
-        self._ctx.set_temp(key, {"callback": callback, "trigger_day": trigger_day})
-        logger.warning(
-            "event.after_days 尚未实现：已登记第 %d 天到期，但不会自动触发（仅 temp，不存档）",
-            trigger_day,
-        )
+    def _event_after_events(
+        self,
+        count: int,
+        target: Any,
+        payload: Optional[Dict[str, Any]] = None,
+    ) -> bool:
+        """安排经过 N 次玩家主动事件后触发：支持可存档事件名与同局内存闭包。"""
+        n = max(1, int(count))
+        epoch = self._ctx.get_event_epoch()
+        if isinstance(target, str):
+            ev_name = target.strip()
+            if not ev_name:
+                return False
+            pl = _to_dict(payload) if payload is not None else {}
+            self._ctx.schedule_after_events(n, ev_name, pl, born_epoch=epoch)
+            logger.info("event.after_events 已登记经过 %d 次事件后触发 %s（随存档保存）", n, ev_name)
+            return True
+        if callable(target):
+            cbs = list(self._ctx.get_temp("after_events_cbs") or [])
+            cbs.append({"remaining": n, "callback": target, "born_epoch": epoch})
+            self._ctx.set_temp("after_events_cbs", cbs)
+            logger.info("event.after_events 已登记经过 %d 次事件后触发内存回调（不随存档持久化）", n)
+            return True
+        logger.warning("event.after_events 参数无效: %r", target)
+        return False
+
+    def flush_due_days(self) -> int:
+        """扫描并触发所有到期的 after_days 事件与同局内存回调（天推进后在游戏线程调用）。"""
+        day = self._ctx.get_day()
+        fired = 0
+        for item in self._ctx.pop_due_day_events(day):
+            ev = str(item.get("event", ""))
+            pl = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+            if ev:
+                self._bus.emit(ev, **pl)
+                fired += 1
+        cbs = list(self._ctx.get_temp("after_days_cbs") or [])
+        if cbs:
+            due_cbs = [c for c in cbs if int(c.get("due_day", 0)) <= day]
+            keep_cbs = [c for c in cbs if int(c.get("due_day", 0)) > day]
+            self._ctx.set_temp("after_days_cbs", keep_cbs)
+            for c in due_cbs:
+                cb = c.get("callback")
+                if callable(cb):
+                    try:
+                        cb()
+                    except Exception as exc:  # noqa: BLE001
+                        if type(exc).__name__ == "ScriptAbortedError":
+                            raise
+                        logger.exception("after_days 回调执行异常")
+                    fired += 1
+        return fired
+
+    def flush_after_events(self, completed_epoch: int) -> int:
+        """在一次玩家主动事件正常结束后递减计数并触发到期的 after_events。"""
+        fired = 0
+        for item in self._ctx.tick_and_pop_after_events(completed_epoch):
+            ev = str(item.get("event", ""))
+            pl = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+            if ev:
+                self._bus.emit(ev, **pl)
+                fired += 1
+        cbs = list(self._ctx.get_temp("after_events_cbs") or [])
+        if cbs:
+            due_cbs = []
+            keep_cbs = []
+            for c in cbs:
+                if int(c.get("born_epoch", -1)) >= int(completed_epoch):
+                    keep_cbs.append(c)
+                    continue
+                rem = int(c.get("remaining", 1)) - 1
+                if rem <= 0:
+                    due_cbs.append(c)
+                else:
+                    nxt = dict(c)
+                    nxt["remaining"] = rem
+                    keep_cbs.append(nxt)
+            self._ctx.set_temp("after_events_cbs", keep_cbs)
+            for c in due_cbs:
+                cb = c.get("callback")
+                if callable(cb):
+                    try:
+                        cb()
+                    except Exception as exc:  # noqa: BLE001
+                        if type(exc).__name__ == "ScriptAbortedError":
+                            raise
+                        logger.exception("after_events 回调执行异常")
+                    fired += 1
+        return fired
 
     def _event_listen(self, event_name: str, handler: Callable) -> None:
         self._bus.subscribe(str(event_name), handler)
@@ -630,6 +769,14 @@ class LuaAPI:
 
     def _world_get_location(self) -> str:
         return self._ctx.get_location()
+
+    def _world_get_companion(self) -> str:
+        """返回主同行者角色 ID（无同行者时返回空串）。"""
+        return self._ctx.get_companion()
+
+    def _world_get_companions(self) -> Any:
+        """返回全部同行者 ID 列表（Lua 1-based table）。"""
+        return self._lua_table(self._ctx.get_companions())
 
     def _world_set_location(self, location: str) -> None:
         """改地点并 emit on_location_change（from/to）。

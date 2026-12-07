@@ -423,11 +423,14 @@ class TestRegionTravel:
         assert r.can_travel_to("hakurei_shrine", "magic_forest") is True
 
     def test_scene_music_mapping(self):
-        """地点 BGM：神社配了 dedicate 曲，其他地点回落 default_music。"""
+        """地点 BGM：各场景按 scenes.yaml 挂载专用曲，神社昼夜切换，未知地点回落 default_music。"""
         r = self._registry()
         assert r.music_of("hakurei_shrine") == "shrine_day"
-        assert r.music_of("home") == r.default_music
-        assert r.music_of("magic_forest") == r.default_music
+        assert r.music_of("hakurei_shrine", time_of_day="night") == "shrine_night"
+        assert r.music_of("home") == "village"
+        assert r.music_of("market") == "village"
+        assert r.music_of("magic_forest") == "forest"
+        assert r.music_of("unknown_place") == r.default_music
 
     def test_scene_background_mapping(self):
         r = self._registry()
@@ -1047,3 +1050,411 @@ def test_relation_stage_negative_boundary():
     assert _relation_stage(349)["key"] == "neutral"
     assert _relation_stage(350)["key"] == "friendly"
     assert _relation_stage(1400)["key"] == "soulmate"
+
+
+def test_static_server_supports_range_206(tmp_path):
+    """静态资源服务支持 HTTP 206 Range 请求（音频流式加载/无缝循环必需）。"""
+    import urllib.request
+    from main import start_static_server
+
+    (tmp_path / "sample.wav").write_bytes(b"0123456789")
+    server = start_static_server(tmp_path, 0)
+    port = server.server_address[1]
+    try:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/sample.wav",
+            headers={"Range": "bytes=2-5"},
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            assert resp.status == 206
+            assert resp.read() == b"2345"
+            assert resp.headers.get("Content-Range") == "bytes 2-5/10"
+            assert resp.headers.get("Accept-Ranges") == "bytes"
+            assert resp.headers.get("Access-Control-Allow-Origin") == "*"
+    finally:
+        server.shutdown()
+
+
+def test_scene_explicit_empty_music_mutes_instead_of_default(tmp_path):
+    """scenes.yaml 中显式 music: '' 必须静音（推 audio.music_stop），未配置才回落 default_music。"""
+    from engine.scenes import SceneRegistry, push_scene_music
+
+    cfg = tmp_path / "scenes.yaml"
+    cfg.write_text(
+        """default_music: shrine_day
+regions:
+  r1: { name: R1 }
+scenes:
+  normal: { name: Normal, region: r1 }
+  muted:  { name: Muted, region: r1, music: "" }
+""",
+        encoding="utf-8",
+    )
+    reg = SceneRegistry(cfg)
+    assert reg.music_of("normal") == "shrine_day"
+    assert reg.music_of("muted") == ""
+
+    class _Col:
+        def __init__(self):
+            self.msgs = []
+
+        def send(self, m):
+            self.msgs.append(m)
+
+    col = _Col()
+    push_scene_music(col, reg, "muted")
+    assert col.msgs[-1]["type"] == "audio.music_stop"
+
+
+def test_scene_night_music_switches_on_evening_and_night(tmp_path):
+    """scenes.yaml 配置 music_night 时，evening/night 自动切换夜间 BGM，白天仍用 music。"""
+    from engine.scenes import SceneRegistry
+
+    cfg = tmp_path / "scenes.yaml"
+    cfg.write_text(
+        """default_music: shrine_day
+regions:
+  r1: { name: R1 }
+scenes:
+  shrine: { name: 神社, region: r1, music: shrine_day, music_night: shrine_night }
+""",
+        encoding="utf-8",
+    )
+    reg = SceneRegistry(cfg)
+    assert reg.music_of("shrine", time_of_day="morning") == "shrine_day"
+    assert reg.music_of("shrine", time_of_day="afternoon") == "shrine_day"
+    assert reg.music_of("shrine", time_of_day="evening") == "shrine_night"
+    assert reg.music_of("shrine", time_of_day="night") == "shrine_night"
+
+
+@pytest.mark.skipif(not LUPA_AVAILABLE, reason="lupa 不可用")
+def test_return_to_hub_preserves_and_restores_scene_music(tmp_path):
+    """从对话返回 Hub（发 game.abort + game.hub）不能关闭音乐，且应推送当前地点 BGM。"""
+    from ws_gateway import handle_connection
+
+    async def _run():
+        class _FakeWS:
+            def __init__(self, incoming):
+                self._in = list(incoming)
+                self.sent = []
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                if not self._in:
+                    await asyncio.sleep(0.05)
+                    raise StopAsyncIteration
+                item = self._in.pop(0)
+                if isinstance(item, float):
+                    await asyncio.sleep(item)
+                    return await self.__anext__()
+                return json.dumps(item)
+
+            async def send(self, raw):
+                self.sent.append(json.loads(raw))
+
+        ws = _FakeWS([
+            {"type": "game.abort"},
+            {"type": "game.hub"},
+            0.05,
+        ])
+        await handle_connection(
+            ws,
+            scripts_dir=str(SCRIPTS_DIR),
+            characters_dir=str(CHARACTERS_DIR),
+            saves_dir=str(tmp_path),
+        )
+        types = [m["type"] for m in ws.sent]
+        assert "audio.music_stop" not in types, "enterHub 发送 game.abort 时不得停掉 BGM"
+        assert "audio.music_play" in types, "game.hub 必须恢复推送当前地点 BGM"
+
+    asyncio.run(_run())
+
+
+@pytest.mark.skipif(not LUPA_AVAILABLE, reason="lupa 不可用")
+def test_sell_gift_and_history_use_chinese_item_name(tmp_path):
+    """TASK-021：卖出、送礼结果与互动历史对英文 ID 物品（glowing_mushroom）返回中文名。"""
+    from engine.bootstrap import init_engine
+    from engine.script_runner import UIOutput
+    from ws_gateway import handle_connection, handle_gift
+
+    class _Col(UIOutput):
+        def __init__(self):
+            self.msgs = []
+
+        def send(self, m):
+            self.msgs.append(m)
+
+    col = _Col()
+    b = init_engine(
+        col,
+        scripts_dir=str(SCRIPTS_DIR),
+        characters_dir=str(CHARACTERS_DIR),
+        saves_dir=str(tmp_path),
+    )
+    b.ctx.add_item("glowing_mushroom", 2)
+
+    # 1. 送礼回执包含中文名
+    handle_gift(b, col, {"char": "marisa", "item": "glowing_mushroom"})
+    gift_res = [m for m in col.msgs if m["type"] == "gift.result"][-1]["payload"]
+    assert gift_res["ok"] is True
+    assert gift_res["item"] == "glowing_mushroom"
+    assert gift_res["name"] == "发光蘑菇"
+
+    # 2. 剧本互动历史记录中文物品名
+    assert b.api._data_log_start("marisa", "采集") is True
+    assert b.api._data_add_item("glowing_mushroom", 1) is True
+    assert b.api._data_log_commit() is True
+    history = b.ctx.get_character("marisa").history
+    assert "获得发光蘑菇×1" in history[0]["changes"]
+
+    # 3. 真实 WS 卖出 glowing_mushroom 回执包含中文名
+    b.ctx.set_location("market")
+    assert b.save_manager.save(1)
+
+    async def _run():
+        class _FakeWS:
+            def __init__(self, incoming):
+                self._in = list(incoming)
+                self.sent = []
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                if not self._in:
+                    await asyncio.sleep(0.05)
+                    raise StopAsyncIteration
+                item = self._in.pop(0)
+                if isinstance(item, float):
+                    await asyncio.sleep(item)
+                    return await self.__anext__()
+                return json.dumps(item)
+
+            async def send(self, raw):
+                self.sent.append(json.loads(raw))
+
+        ws = _FakeWS([
+            {"type": "game.load", "payload": {"slot_id": 1}},
+            0.05,
+            {"type": "game.sell", "payload": {"item": "glowing_mushroom", "count": 1}},
+            0.05,
+        ])
+        await handle_connection(
+            ws,
+            scripts_dir=str(SCRIPTS_DIR),
+            characters_dir=str(CHARACTERS_DIR),
+            saves_dir=str(tmp_path),
+        )
+        sell_msgs = [m for m in ws.sent if m["type"] == "sell.result"]
+        assert sell_msgs, "应收到 sell.result"
+        assert sell_msgs[-1]["payload"]["ok"] is True
+        assert sell_msgs[-1]["payload"]["item"] == "glowing_mushroom"
+        assert sell_msgs[-1]["payload"]["name"] == "发光蘑菇"
+
+    asyncio.run(_run())
+
+
+@pytest.mark.skipif(not LUPA_AVAILABLE, reason="lupa 不可用")
+def test_ws_session_resume_restores_pending_choice_across_reconnect(tmp_path):
+    """TASK-011：客户端携带 session_id 断线重连后可恢复未完成对话与挂起选项并继续执行。"""
+    from websockets.asyncio.client import connect
+    from websockets.asyncio.server import serve
+    from ws_gateway import _SESSIONS, handle_connection
+
+    _SESSIONS.clear()
+
+    async def _run():
+        async def handler(ws):
+            await handle_connection(
+                ws, str(SCRIPTS_DIR), str(CHARACTERS_DIR), saves_dir=str(tmp_path),
+            )
+
+        server = await serve(handler, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        task = asyncio.create_task(server.serve_forever())
+
+        async def recv_until(ws, mtype, timeout=8.0):
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                raw = await asyncio.wait_for(ws.recv(), timeout=timeout)
+                msg = json.loads(raw)
+                if msg.get("type") == mtype:
+                    return msg
+            raise TimeoutError(mtype)
+
+        sid = "test-resume-session-1"
+        try:
+            # 1. 首次连接：开新局，停在序章 ui.ask_choice 后直接断线
+            async with connect(f"ws://127.0.0.1:{port}") as ws1:
+                await ws1.send(json.dumps({"type": "session.hello", "payload": {"session_id": sid}}))
+                r1 = await recv_until(ws1, "session.ready")
+                assert r1["payload"]["resumed"] is False
+
+                await ws1.send(json.dumps({"type": "game.start"}))
+                ask1 = await recv_until(ws1, "ui.ask_choice")
+                orig_req_id = ask1["requestId"]
+
+            await asyncio.sleep(0.1)
+
+            # 2. 携带相同 session_id 重连：必须恢复到 game 模式并带回同一个 pending_prompt
+            async with connect(f"ws://127.0.0.1:{port}") as ws2:
+                await ws2.send(json.dumps({"type": "session.hello", "payload": {"session_id": sid}}))
+                r2 = await recv_until(ws2, "session.ready")
+                assert r2["payload"]["resumed"] is True
+                assert r2["payload"]["mode"] == "game"
+                assert r2["payload"]["pending_prompt"]["requestId"] == orig_req_id
+                assert len(r2["payload"]["dialogue"]) >= 1
+
+                # 提交原 requestId 的选项 → 脚本必须继续跑完并发出 event.done
+                await ws2.send(json.dumps({
+                    "type": "choice.made",
+                    "requestId": orig_req_id,
+                    "payload": {"index": 1},
+                }))
+                done = await recv_until(ws2, "event.done")
+                assert done["payload"]["event"] == "on_game_start"
+        finally:
+            _SESSIONS.clear()
+            server.close()
+            await server.wait_closed()
+            task.cancel()
+
+    asyncio.run(_run())
+
+
+def test_ws_session_takeover_before_old_socket_closes(tmp_path):
+    """TASK-011：新连接在旧连接关闭前接管同一会话时，旧连接随后关闭不得摘除新连接输出通道或驱逐 _SESSIONS。"""
+    from websockets.asyncio.client import connect
+    from websockets.asyncio.server import serve
+    from ws_gateway import _SESSIONS, handle_connection
+
+    _SESSIONS.clear()
+
+    async def _run():
+        async def handler(ws):
+            await handle_connection(
+                ws, str(SCRIPTS_DIR), str(CHARACTERS_DIR), saves_dir=str(tmp_path),
+            )
+
+        server = await serve(handler, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        task = asyncio.create_task(server.serve_forever())
+
+        async def recv_until(ws, mtype, timeout=8.0):
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                raw = await asyncio.wait_for(ws.recv(), timeout=timeout)
+                msg = json.loads(raw)
+                if msg.get("type") == mtype:
+                    return msg
+            raise TimeoutError(mtype)
+
+        sid = "test-takeover-session-1"
+        ws1 = None
+        ws2 = None
+        try:
+            ws1 = await connect(f"ws://127.0.0.1:{port}")
+            await ws1.send(json.dumps({"type": "session.hello", "payload": {"session_id": sid}}))
+            r1 = await recv_until(ws1, "session.ready")
+            assert r1["payload"]["resumed"] is False
+
+            await ws1.send(json.dumps({"type": "game.start"}))
+            ask1 = await recv_until(ws1, "ui.ask_choice")
+            orig_req_id = ask1["requestId"]
+
+            # 在 ws1 仍保持打开的情况下，ws2 携同一 session_id 抢先接管
+            ws2 = await connect(f"ws://127.0.0.1:{port}")
+            await ws2.send(json.dumps({"type": "session.hello", "payload": {"session_id": sid}}))
+            r2 = await recv_until(ws2, "session.ready")
+            assert r2["payload"]["resumed"] is True
+
+            # 随后旧连接 ws1 才断开并触发连接收尾
+            await ws1.close()
+            ws1 = None
+            await asyncio.sleep(0.2)
+
+            assert len(_SESSIONS) == 1
+
+            # ws2 上提交原 requestId 仍可恢复执行并收到 event.done
+            await ws2.send(json.dumps({
+                "type": "choice.made",
+                "requestId": orig_req_id,
+                "payload": {"index": 1},
+            }))
+            done = await recv_until(ws2, "event.done")
+            assert done["payload"]["event"] == "on_game_start"
+        finally:
+            if ws1 is not None:
+                await ws1.close()
+            if ws2 is not None:
+                await ws2.close()
+            _SESSIONS.clear()
+            server.close()
+            await server.wait_closed()
+            task.cancel()
+
+    asyncio.run(_run())
+
+
+def test_characters_payload_localizes_location_and_tags(tmp_path):
+    """TASK-023：_characters_payload 返回中文地点名与中文标签，未知标签原样回退。"""
+    from engine.bootstrap import init_engine
+    from ws_gateway import WSOutput, _characters_payload
+
+    bundle = init_engine(
+        WSOutput(),
+        scripts_dir=str(SCRIPTS_DIR),
+        characters_dir=str(CHARACTERS_DIR),
+        saves_dir=str(tmp_path),
+    )
+    reimu = bundle.ctx.get_character("reimu")
+    assert reimu is not None
+    reimu.tags = ["main", "shrine_maiden", "playable", "custom_tag"]
+    payload = _characters_payload(bundle)
+    by_id = {c["char_id"]: c for c in payload["characters"]}
+    r_info = by_id["reimu"]
+    assert r_info["location_name"] == "博丽神社"
+    assert r_info["tag_labels"] == ["主要角色", "巫女", "可交互", "custom_tag"]
+
+
+def test_ws_game_settings_syncs_max_morning_events(tmp_path):
+    """TASK-025：game.settings 将每日早安上限写入 ctx 并在新开局时保留。"""
+    from websockets.asyncio.client import connect
+    from websockets.asyncio.server import serve
+    from ws_gateway import _SESSIONS, handle_connection
+
+    _SESSIONS.clear()
+    captured = []
+
+    async def _run():
+        async def handler(ws):
+            await handle_connection(
+                ws, str(SCRIPTS_DIR), str(CHARACTERS_DIR), saves_dir=str(tmp_path),
+            )
+
+        server = await serve(handler, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        task = asyncio.create_task(server.serve_forever())
+        sid = "test-settings-sync-1"
+        try:
+            async with connect(f"ws://127.0.0.1:{port}") as ws:
+                await ws.send(json.dumps({"type": "session.hello", "payload": {"session_id": sid}}))
+                while True:
+                    msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=5.0))
+                    if msg.get("type") == "session.ready":
+                        break
+                await ws.send(json.dumps({"type": "game.settings", "payload": {"max_morning_events": 3}}))
+                await asyncio.sleep(0.05)
+                sess = next(iter(_SESSIONS.values()))
+                captured.append(sess.max_morning_events)
+                captured.append(sess.bundle.ctx.get_global_flag("pref", "max_morning_events", None))
+        finally:
+            _SESSIONS.clear()
+            server.close()
+            await server.wait_closed()
+            task.cancel()
+
+    asyncio.run(_run())
+    assert captured == [3, 3]

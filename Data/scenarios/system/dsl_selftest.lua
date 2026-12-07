@@ -13,8 +13,8 @@
 --   data.*   15  get_chara/list_characters/get_stat/set_stat/modify_stat
 --                get_relation/set_relation/modify_relation/get_flag/set_flag
 --                has_flag/get_inventory/add_item/remove_item/get_item_count
---   world.*   6  get_day/set_day/get_time/set_time/get_location/set_location
---   event.*   3  emit/listen/after_days
+--   world.*   8  get_day/set_day/get_time/set_time/get_location/set_location/get_companion/get_companions
+--   event.*   4  emit/listen/after_days/after_events
 --   util.*    5  random/random_range/log/debug/sleep
 --
 -- 每条指令用 pcall 包住以捕获异常；有返回值的用 check 比对契约。
@@ -137,7 +137,7 @@ return {
         ui.play_music("selftest_bgm", 0.5, true)
 
         -- ═══════════════════════════════════════════════
-        -- 二、world.* （6）
+        -- 二、world.* （8）
         -- ═══════════════════════════════════════════════
         begin("二、世界状态")
         check("world.get_day() >= 1", orig_day >= 1, true)
@@ -152,6 +152,9 @@ return {
 
         world.set_location("selftest_room")
         check("world.set_location -> get_location", world.get_location(), "selftest_room")
+        check("world.get_companion() 返回 string", type(world.get_companion()), "string")
+        local comps = world.get_companions()
+        check("world.get_companions() 返回 table", type(comps), "table")
 
         world.set_day(orig_day)
         world.set_time(orig_time)
@@ -291,8 +294,17 @@ return {
         data.remove_item("selftest_item", 5)
         check("背包清理后为 0", data.get_item_count("selftest_item"), 0)
 
+        -- 角色间容忍度与状态（测试后恢复原值，不依赖初值）
+        local tol0 = data.get_pair_tolerance("reimu", "marisa")
+        local st0 = data.get_pair_state("reimu", "marisa")
+        data.modify_pair_tolerance("reimu", "marisa", -tol0)
+        check("data.modify_pair_tolerance(+120)", data.modify_pair_tolerance("reimu", "marisa", 120), 120)
+        check("data.get_pair_state() -> tolerant", data.get_pair_state("reimu", "marisa"), "tolerant")
+        data.modify_pair_tolerance("reimu", "marisa", tol0 - 120)
+        data.set_pair_state("reimu", "marisa", st0)
+
         -- ═══════════════════════════════════════════════
-        -- 六、event.* （3）
+        -- 六、event.* （4）
         -- ═══════════════════════════════════════════════
         begin("六、事件")
 
@@ -319,10 +331,14 @@ return {
         event.emit("custom:selftest_payload", { score = 42 })
         check("event.emit payload 透传 score", got, "42")
 
-        call("event.after_days(3,fn) 不抛异常", function()
-            event.after_days(3, function() ui.text("（3 天后回调）", "gray") end)
+        call("event.after_days(3,fn) 登记成功", function()
+            local ok_days = event.after_days(3, function() ui.text("（3 天后回调）", "gray") end)
+            check("event.after_days 返回 true", ok_days, true)
         end)
-        ui.text("   [INFO] event.after_days 尚未实现：只登记不触发，引擎会打 WARNING", "gray")
+        call("event.after_events(2,fn) 登记成功", function()
+            local ok_ev = event.after_events(2, function() ui.text("（2 次事件后回调）", "gray") end)
+            check("event.after_events 返回 true", ok_ev, true)
+        end)
 
         -- ═══════════════════════════════════════════════
         -- 七、util.* （5）
@@ -373,8 +389,7 @@ return {
             end
         end
 
-        ui.text("  注：系统动作不 emit on_time_change/on_location_change（剧本调 world.* 才发）、"
-                .. "after_days 尚未实现（见 tools/README.md）", "gray")
+        ui.text("  注：系统动作不 emit on_time_change/on_location_change（剧本调 world.* 才发）", "gray")
 
         -- ── 恢复状态 ────────────────────────────────────
         world.set_day(orig_day)

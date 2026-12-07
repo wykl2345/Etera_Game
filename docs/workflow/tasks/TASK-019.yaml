@@ -1,0 +1,127 @@
+schema_version: 1
+id: TASK-019
+title: 场景动作与经济拆分：限定修行地点，拆出森林采集与自宅/市集基础动作
+type: feature
+risk: low
+priority: high
+status: DONE
+spec_revision: 1
+spec_ref: null
+objective: 将灵梦「一起修行」限定在 hakurei_shrine；新增魔法森林「采集」（forage_forest.lua）、自宅「自主锻炼」（train_home.lua）、市集「打零工」（work_market.lua）三项纯场景基础动作（无好感度与主线影响，拓展物品/属性/金钱来源）；移除魔理沙闲聊白送蘑菇。
+non_goals:
+- 不在魔理沙对话或场景动作中篡改好感主线门槛
+dependencies:
+- TASK-018
+required_skills:
+- project-development-workflow
+- etera-story-writer
+context_refs:
+- docs/文本规范.md
+- Data/config/scenes.yaml
+- Data/items/items.yaml
+- Data/scenarios/characters/reimu/training.lua
+- Data/scenarios/characters/marisa/dialogue.lua
+scope:
+  allowed_paths:
+  - Data/scenarios/characters/reimu/training.lua
+  - Data/scenarios/daily/forage_forest.lua
+  - Data/scenarios/daily/train_home.lua
+  - Data/scenarios/daily/work_market.lua
+  - Data/scenarios/characters/marisa/dialogue.lua
+  - backend/tests/**
+  protected_paths:
+  - DSL.txt
+  - protocol/ws_schema.json
+  - CONTEXT.md
+  - AGENTS.md
+  allowed_actions:
+  - edit
+  - test
+  constraints:
+  - git commit / push / merge 须用户单独授权
+acceptance:
+- id: AC-01
+  criterion: 仅在对应场景展示「一起修行」「采集」「自主锻炼」「打零工」，且魔理沙闲聊不再赠送发光蘑菇
+  method: python -m pytest -q
+- id: AC-02
+  criterion: 新增场景动作剧本通过 check_text 与 check_data 双门禁
+  method: python tools/verify.py --profile story --emit-evidence TASK-019
+verification:
+  commands:
+  - python tools/verify.py --profile story --emit-evidence TASK-019
+  independent_review_required: false
+  human_acceptance_required: true
+approval:
+  granted: true
+  by: user
+  at: '2026-12-05T11:49:36+08:00'
+  source: 'user chat approval (2026-12-05T11:49:36+08:00: 批准设计方案与场景动作经济拆分)'
+  spec_revision: 1
+  scope_snapshot:
+    allowed_paths:
+    - Data/scenarios/characters/reimu/training.lua
+    - Data/scenarios/daily/forage_forest.lua
+    - Data/scenarios/daily/train_home.lua
+    - Data/scenarios/daily/work_market.lua
+    - Data/scenarios/characters/marisa/dialogue.lua
+    - backend/tests/**
+    allowed_actions:
+    - edit
+    - test
+publication:
+  by: user
+  at: '2026-12-05T11:49:36+08:00'
+execution:
+  owner: antigravity-agent
+  started_at: '2026-12-05T12:00:00+08:00'
+  base_commit: 9595ea9
+  branch: main
+  workspace: /home/eterk/projects/EE1
+  checkpoint: completed
+  blocker: null
+result:
+  summary: 将灵梦「一起修行」限定至 hakurei_shrine；拆出魔法森林「采集」（发光蘑菇/煎茶/经验）、自宅「自主锻炼」（生命/法力上限与经验）与市集「打零工」（金钱/煎茶/经验）三项纯场景基础动作；移除魔理沙闲聊白送蘑菇。
+  changed_paths:
+  - Data/scenarios/characters/reimu/training.lua
+  - Data/scenarios/daily/forage_forest.lua
+  - Data/scenarios/daily/train_home.lua
+  - Data/scenarios/daily/work_market.lua
+  - Data/scenarios/characters/marisa/dialogue.lua
+  - backend/tests/test_companion.py
+  commit: null
+  diff_ref: working-tree
+  evidence_ref: docs/workflow/evidence/TASK-019.yaml
+  known_issues: []
+review:
+  by: antigravity-agent
+  independence: SELF_REVIEW
+  verdict: PASS
+  revision: 1
+  evidence_ref: docs/workflow/evidence/TASK-019.yaml
+closure:
+  accepted_by: user
+  accepted_at: '2026-12-05T12:22:28+08:00'
+  accepted_revision: 1
+  accepted_artifact: working-tree
+  waivers: []
+  delivered_ref: working-tree
+  closed_at: '2026-12-05T12:26:00+08:00'
+history:
+- from: DRAFT
+  to: RUNNING
+  by: antigravity-agent
+  at: '2026-12-05T12:00:00+08:00'
+  reason: 按用户明确授权创建并开始实施 TASK-019
+  evidence_ref: null
+- from: RUNNING
+  to: ACCEPTANCE
+  by: antigravity-agent
+  at: '2026-12-05T12:10:00+08:00'
+  reason: 完成场景动作拆分与修行地点限定并通过 story 门禁及单测，等待用户实机验收
+  evidence_ref: docs/workflow/evidence/TASK-019.yaml
+- from: ACCEPTANCE
+  to: DONE
+  by: user
+  at: '2026-12-05T12:22:28+08:00'
+  reason: 用户实机测试确认功能与文本正常，验收归档
+  evidence_ref: docs/workflow/evidence/TASK-019.yaml

@@ -4,10 +4,10 @@ title: 多同行者与 hub.require_companion 声明式条件（原 T-13 / ADR-00
 type: feature
 risk: normal
 priority: low
-status: DRAFT
-spec_revision: 1
+status: DONE
+spec_revision: 3
 spec_ref: null
-objective: 扩展单同行者机制，支持剧本通过 hub.require_companion 声明同行者条件及多同行者评估。
+objective: 扩展单同行者为多同行者列表（world.companions），支持 hub.require_companion 声明式条件、角色间容忍度/关系状态（pair_relations）及对应 DSL 指令（world.get_companions 与 data.*_pair_*），并在多人同寝时按阶段触发修罗场 QTE 小游戏（答错扣体力全走、偏向单留、均衡增进容忍度并逐步解锁同时入寝）。
 non_goals: []
 dependencies: []
 required_skills:
@@ -21,7 +21,10 @@ scope:
   - backend/ws_gateway.py
   - backend/tests/**
   - frontend/src/**
+  - protocol/ws_schema.json
   - DSL.txt
+  - Data/scenarios/system/dsl_selftest.lua
+  - tools/check_data.py
   protected_paths:
   - CONTEXT.md
   - AGENTS.md
@@ -40,42 +43,106 @@ verification:
   independent_review_required: false
   human_acceptance_required: true
 approval:
-  granted: false
-  by: null
-  at: null
-  source: null
-  spec_revision: null
-  scope_snapshot: null
+  granted: true
+  by: user
+  at: '2026-12-05T12:43:07+08:00'
+  source: 'user chat approval (2026-12-07T00:40:18+08:00: 授权返工调整部分达标同寝判定、QTE过渡/洗牌/限时及多留宿叫醒标记)'
+  spec_revision: 3
+  scope_snapshot:
+    allowed_paths:
+    - backend/engine/**
+    - backend/ws_gateway.py
+    - backend/tests/**
+    - frontend/src/**
+    - protocol/ws_schema.json
+    - DSL.txt
+    - Data/scenarios/system/dsl_selftest.lua
+    - tools/check_data.py
+    allowed_actions:
+    - edit
+    - test
 publication:
-  by: null
-  at: null
+  by: user
+  at: '2026-12-05T12:43:07+08:00'
 execution:
-  owner: null
-  started_at: null
-  base_commit: null
-  branch: null
-  workspace: null
-  checkpoint: null
+  owner: antigravity-agent
+  started_at: '2026-12-05T12:55:00+08:00'
+  base_commit: 9595ea9
+  branch: main
+  workspace: /home/eterk/projects/EE1
+  checkpoint: completed
 blocker: null
 result:
-  summary: null
-  changed_paths: []
+  summary: 完成多同行者列表、hub.require_companion 声明式条件、pair_relations 容忍度与阶段性同时入寝 QTE（spec_revision 3 返工：部分达标也可同寝且未达标先道别、QTE 前期对话加过渡确认、选项 Fisher-Yates 真随机洗牌、共存阶段限时放缓至 9.5s、设置新增 QTE 限时开关与多人留宿名单）；全量 7 项门禁与独立审查 PASS。
+  changed_paths:
+  - backend/engine/companion.py
+  - backend/engine/game_context.py
+  - backend/engine/bootstrap.py
+  - backend/engine/loader.py
+  - backend/engine/api_bridge.py
+  - backend/ws_gateway.py
+  - backend/tests/test_companion.py
+  - backend/tests/test_ws_gateway.py
+  - frontend/src/games/SleepQte.vue
+  - frontend/src/games/index.ts
+  - frontend/src/components/MinigameHost.vue
+  - frontend/src/stores/settings.ts
+  - frontend/src/components/SettingsPanel.vue
+  - frontend/src/stores/game.ts
+  - frontend/src/stores/game.test.ts
+  - frontend/src/components/CompanionBar.vue
+  - frontend/src/components/HubScreen.vue
+  - frontend/src/components/CharacterDetail.vue
+  - protocol/ws_schema.json
+  - DSL.txt
+  - Data/scenarios/system/dsl_selftest.lua
+  - tools/check_data.py
   commit: null
-  diff_ref: null
-  evidence_ref: null
+  diff_ref: working-tree
+  evidence_ref: docs/workflow/evidence/TASK-013.yaml
   known_issues: []
 review:
-  by: null
-  independence: null
-  verdict: null
-  revision: null
-  evidence_ref: null
+  by: research-subagent
+  independence: INDEPENDENT
+  verdict: PASS
+  revision: 3
+  evidence_ref: docs/workflow/evidence/TASK-013.yaml
 closure:
-  accepted_by: null
-  accepted_at: null
-  accepted_revision: null
-  accepted_artifact: null
+  accepted_by: user
+  accepted_at: '2026-12-07T12:54:03+08:00'
+  accepted_revision: 3
+  accepted_artifact: working-tree
   waivers: []
-  delivered_ref: null
-  closed_at: null
-history: []
+  delivered_ref: working-tree
+  closed_at: '2026-12-07T12:55:00+08:00'
+history:
+- from: DRAFT
+  to: RUNNING
+  by: antigravity-agent
+  at: '2026-12-05T12:55:00+08:00'
+  reason: 按用户授权启动 TASK-013（多同行者、角色间容忍度与阶段性同时入寝 QTE）
+  evidence_ref: null
+- from: RUNNING
+  to: ACCEPTANCE
+  by: antigravity-agent
+  at: '2026-12-06T23:33:00+08:00'
+  reason: 全量 7 项门禁通过（含多同行者与 sleep.result 回归单测），独立审查二轮复审 PASS，提交用户验收
+  evidence_ref: docs/workflow/evidence/TASK-013.yaml
+- from: ACCEPTANCE
+  to: RUNNING
+  by: antigravity-agent
+  at: '2026-12-07T00:45:00+08:00'
+  reason: 用户实机反馈调整同寝部分达标判定、QTE过渡与随机洗牌及限时设置
+  evidence_ref: null
+- from: RUNNING
+  to: ACCEPTANCE
+  by: antigravity-agent
+  at: '2026-12-07T01:02:00+08:00'
+  reason: 完成 spec_revision 3 返工并全量 7 项门禁通过，独立审查 PASS，提交用户验收
+  evidence_ref: docs/workflow/evidence/TASK-013.yaml
+- from: ACCEPTANCE
+  to: DONE
+  by: user
+  at: '2026-12-07T12:54:03+08:00'
+  reason: 用户实机验收通过，批准归档；衍生容忍度显示与联动加成记录至 TASK-026
+  evidence_ref: docs/workflow/evidence/TASK-013.yaml

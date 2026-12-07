@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useGameStore, type HubButton, type HubDate, type HubCharacter } from './game'
+import { useSettingsStore } from './settings'
 import { wsClient } from '../ws/client'
 import type { WsMessage } from '../ws/client'
 
@@ -599,6 +600,28 @@ describe('同行者与约会入口', () => {
     expect(s.pendingEvent?.name).toBe('day_advance')
   })
 
+  it('hub.buttons 写入 scene_actions 到 hubSceneActions', () => {
+    const s = useGameStore()
+    s.bindHandlers()
+    const act = hubButton({ char: '', event: 'action:scene_forage_forest', label: '采集', require_scene: ['magic_forest'] })
+
+    dispatch({
+      type: 'hub.buttons',
+      payload: {
+        scene: { id: 'magic_forest', name: '魔法森林', region_name: '魔法森林', desc: '', can_sleep: false, background: 'forest', shop: null, adjacent: [] },
+        characters: [],
+        buttons: [],
+        scene_actions: [act],
+        dates: [],
+        companion: null,
+        sleep_together: null,
+      },
+    })
+
+    expect(s.hubSceneActions).toHaveLength(1)
+    expect(s.hubSceneActions[0].event).toBe('action:scene_forage_forest')
+  })
+
   it('同寝不可用时只弹原因，不进叙事界面', () => {
     const s = useGameStore()
     s.uiMode = 'hub'
@@ -622,7 +645,8 @@ describe('CompanionBar 源码守卫', () => {
     const tpl = src.slice(src.indexOf('<template>'), src.indexOf('</template>'))
 
     expect(tpl).not.toMatch(/companion!/)
-    expect(tpl).toContain("companion?.char_id")
+    expect(tpl).not.toMatch(/\bc!\./)
+    expect(tpl).toContain(':data-char-id="c.char_id"')
     // ref 回调必须只用元素自身信息登记
     expect(tpl).toContain(':ref="setTileEl"')
   })
@@ -681,5 +705,215 @@ describe('WS 协议契约一致性（protocol/ws_schema.json）', () => {
     expect(s.toast).toBe('存档已删除')
     dispatch({ type: 'delete.result', payload: { ok: false, slot_id: 1 } })
     expect(s.toast).toBe('删除存档失败')
+  })
+})
+
+// ── 音频播放回归（TASK-017）──────────────────────────────────────────────────
+describe('音频播放回归（clearHandlers 不清空音频 / 实时音量 / 取消防幽灵）', () => {
+  it('store.connect() 清理并重绑后，audio.music_play 仍能正常触发并随设置实时调音量', async () => {
+    const { stopBgm, getAudioDebugState } = await import('../audio')
+    const { useSettingsStore } = await import('./settings')
+
+    const created: Array<{
+      src: string
+      loop: boolean
+      volume: number
+      paused: boolean
+      listeners: Map<string, Set<() => void>>
+      play: ReturnType<typeof vi.fn>
+      pause: ReturnType<typeof vi.fn>
+      load: ReturnType<typeof vi.fn>
+      removeAttribute: ReturnType<typeof vi.fn>
+      addEventListener: (ev: string, fn: () => void) => void
+      removeEventListener: (ev: string, fn: () => void) => void
+    }> = []
+
+    const origAudio = globalThis.Audio
+    class FakeAudio {
+      src = ''
+      loop = false
+      preload = ''
+      volume = 1
+      paused = true
+      listeners = new Map<string, Set<() => void>>()
+      play = vi.fn(() => {
+        this.paused = false
+        return Promise.resolve()
+      })
+      pause = vi.fn(() => {
+        this.paused = true
+      })
+      load = vi.fn()
+      removeAttribute = vi.fn((attr: string) => {
+        if (attr === 'src') this.src = ''
+      })
+      addEventListener(ev: string, fn: () => void) {
+        if (!this.listeners.has(ev)) this.listeners.set(ev, new Set())
+        this.listeners.get(ev)!.add(fn)
+      }
+      removeEventListener(ev: string, fn: () => void) {
+        this.listeners.get(ev)?.delete(fn)
+      }
+      constructor() {
+        created.push(this)
+      }
+    }
+    ;(globalThis as unknown as { Audio: unknown }).Audio = FakeAudio
+
+    try {
+      const settings = useSettingsStore()
+      settings.set('musicVolume', 0.8)
+
+      const s = useGameStore()
+      s.connect()
+
+      // 关键回归：connect() 调用 clearHandlers() 后，audio.music_play 必须仍然生效
+      dispatch({ type: 'audio.music_play', payload: { name: 'shrine_day', volume: 0.5, loop: true } })
+      expect(created.length).toBe(1)
+      expect(created[0].src).toContain('/audio/music/shrine_day.mp3')
+      expect(created[0].volume).toBeCloseTo(0.4, 5)
+      expect(getAudioDebugState().bgmName).toBe('shrine_day')
+
+      // .mp3 404 时应回退 .wav
+      created[0].listeners.get('error')?.forEach((fn) => fn())
+      expect(created[0].src).toContain('/audio/music/shrine_day.wav')
+
+      // 实时调节设置音量必须立即同步到当前 BGM
+      settings.set('musicVolume', 0.25)
+      expect(created[0].volume).toBeCloseTo(0.125, 5)
+
+      // 停止播放后，旧元素的迟到 error 事件不得触发幽灵回退播放
+      const playsBeforeStop = created[0].play.mock.calls.length
+      dispatch({ type: 'audio.music_stop', payload: { fade_out: true } })
+      expect(created[0].pause).toHaveBeenCalled()
+      created[0].listeners.get('error')?.forEach((fn) => fn())
+      expect(created[0].play.mock.calls.length).toBe(playsBeforeStop)
+    } finally {
+      stopBgm()
+      ;(globalThis as unknown as { Audio: unknown }).Audio = origAudio
+    }
+  })
+
+  it('卖出与送礼回执优先显示中文 name 而非英文 item ID', () => {
+    const s = useGameStore()
+    s.bindHandlers()
+
+    dispatch({
+      type: 'sell.result',
+      payload: { ok: true, item: 'glowing_mushroom', name: '发光蘑菇', count: 1, income: 40 },
+    })
+    expect(s.toast).toContain('发光蘑菇')
+    expect(s.toast).not.toContain('glowing_mushroom')
+
+    dispatch({
+      type: 'gift.result',
+      payload: { ok: true, item: 'glowing_mushroom', name: '发光蘑菇', gain: 30, relation: 40, liked: true },
+    })
+    expect(s.toast).toContain('发光蘑菇')
+    expect(s.toast).not.toContain('glowing_mushroom')
+  })
+
+  it('session.ready 恢复挂起选项与游戏模式（TASK-011）', () => {
+    const s = useGameStore()
+    s.bindHandlers()
+
+    dispatch({
+      type: 'session.ready',
+      payload: {
+        session_id: 'sid-123',
+        resumed: true,
+        mode: 'game',
+        dialogue: [{ type: 'ui.text', payload: { text: '恢复的对话', color: 'white', bold: false } }],
+        pending_prompt: {
+          type: 'ui.ask_choice',
+          requestId: 'req-resume-1',
+          payload: { options: ['继续', '取消'] },
+        },
+        active_event: 'dialogue:reimu',
+        event_finished: false,
+      },
+    })
+
+    expect(s.sessionId).toBe('sid-123')
+    expect(s.uiMode).toBe('game')
+    expect(s.textFlow[0]?.text).toBe('恢复的对话')
+    expect(s.choice?.requestId).toBe('req-resume-1')
+    expect(s.choice?.options).toEqual(['继续', '取消'])
+  })
+
+  it('多同行者列表、单独离队与 sleep_qte 透传选项（TASK-013）', () => {
+    const s = useGameStore()
+    s.bindHandlers()
+
+    dispatch({
+      type: 'hub.buttons',
+      payload: {
+        characters: [],
+        buttons: [],
+        scene_actions: [],
+        dates: [],
+        companion: { char_id: 'reimu', name: '博丽灵梦', relation: 1200, location: 'home', has_greetings: true },
+        companions: [
+          { char_id: 'reimu', name: '博丽灵梦', relation: 1200, location: 'home', has_greetings: true },
+          { char_id: 'marisa', name: '雾雨魔理沙', relation: 1200, location: 'home', has_greetings: true },
+        ],
+        sleep_together: { ok: true, char: 'reimu', chars: ['reimu', 'marisa'], multi: true, name: '博丽灵梦、雾雨魔理沙', reason: null },
+      },
+    })
+
+    expect(s.companions).toHaveLength(2)
+    expect(s.sleepTogether?.multi).toBe(true)
+
+    s.leaveCompanion('reimu')
+    expect(wsClient.send).toHaveBeenCalledWith({ type: 'game.companion_leave', payload: { char: 'reimu' } })
+
+    s.uiMode = 'game'
+    dispatch({
+      type: 'minigame.start',
+      requestId: 'req-qte',
+      payload: { game_id: 'sleep_qte', options: { state: 'wary', time_limit_ms: 5500 } },
+    })
+    expect(s.overlay?.moduleId).toBe('minigame')
+    expect(s.overlay?.input).toEqual({
+      gameId: 'sleep_qte',
+      options: { state: 'wary', time_limit_ms: 5500 },
+    })
+  })
+
+  it('同时入寝收到 sleep.result{ok:false} 退回 Hub 并提示原因；{ok:true} 维持 game 与 autoAdvance', () => {
+    const s = useGameStore()
+    s.bindHandlers()
+    s.uiMode = 'hub'
+    s.sleepTogether = { ok: true, char: 'reimu', chars: ['reimu', 'marisa'], multi: true, name: '博丽灵梦、雾雨魔理沙', reason: null }
+
+    s.doSleepTogether()
+    expect(s.uiMode).toBe('game')
+    expect(s.autoAdvance).toBe(true)
+
+    dispatch({ type: 'sleep.result', payload: { ok: false, together: true, reason: '这里睡不着' } })
+    expect(s.uiMode).toBe('hub')
+    expect(s.toast).toContain('这里睡不着')
+
+    s.sleepTogether = { ok: true, char: 'reimu', chars: ['reimu', 'marisa'], multi: true, name: '博丽灵梦、雾雨魔理沙', reason: null }
+    s.doSleepTogether()
+    s.autoAdvance = false
+    dispatch({ type: 'sleep.result', payload: { ok: true, together: true } })
+    expect(s.uiMode).toBe('game')
+    expect(s.autoAdvance).toBe(true)
+  })
+
+  it('设置持久化与 syncSettings 下发 game.settings（TASK-013/025）', () => {
+    const s = useGameStore()
+    const settings = useSettingsStore()
+    expect(settings.qteTimerEnabled).toBe(true)
+    expect(settings.maxMorningEvents).toBe(2)
+
+    settings.set('qteTimerEnabled', false)
+    settings.set('maxMorningEvents', 3)
+    s.syncSettings()
+    expect(wsClient.send).toHaveBeenCalledWith({
+      type: 'game.settings',
+      payload: { max_morning_events: 3 },
+    })
   })
 })

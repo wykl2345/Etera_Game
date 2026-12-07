@@ -8,8 +8,8 @@ import CompanionBar from './CompanionBar.vue'
 
 const store = useGameStore()
 const {
-  hubCharacters, hubCharButtons, hubSelectedChar, hubScene, toast,
-  hubDates, sleepTogether, selectedHubChar, companion,
+  hubCharacters, hubCharButtons, hubSceneActions, hubSelectedChar, hubScene, toast,
+  hubDates, sleepTogether, selectedHubChar, companion, companions,
 } = storeToRefs(store)
 
 /** 是否展开"移动"面板 */
@@ -67,8 +67,8 @@ function costLabel(b: { stamina_cost: number; daily_limit: number; used_today: n
         <p v-if="!hubCharacters.length" class="empty">（这里没有可以互动的人）</p>
       </section>
 
-      <!-- 同行者：角色列表下方的头像横条（点击头像 → 气泡招呼，ADR-0013） -->
-      <CompanionBar v-if="companion" />
+      <!-- 同行者：角色列表下方的头像横条（点击头像 → 气泡招呼，ADR-0013 / TASK-013 多同行者） -->
+      <CompanionBar v-if="companions.length || companion" />
 
       <!-- 选中角色的行动 -->
       <section v-if="hubSelectedChar" class="actions">
@@ -105,6 +105,25 @@ function costLabel(b: { stamina_cost: number; daily_limit: number; used_today: n
         </div>
       </section>
 
+      <!-- 当前地点的独立行动（如采集 / 自主锻炼 / 打零工，不绑定 NPC） -->
+      <section v-if="hubSceneActions.length" class="actions scene-actions">
+        <div class="actions-title">{{ hubScene?.name ?? '当前地点' }} · 行动</div>
+        <div class="actions-row">
+          <button
+            v-for="b in hubSceneActions"
+            :key="b.event"
+            class="action-btn"
+            :disabled="!b.available"
+            :title="b.available ? '' : (b.reason ?? '当前不可用')"
+            @click="store.chooseHubButton(b)"
+          >
+            {{ b.label }}
+            <span v-if="costLabel(b)" class="cost">{{ costLabel(b) }}</span>
+            <span v-if="!b.available" class="lock">锁</span>
+          </button>
+        </div>
+      </section>
+
       <!-- 主角特殊功能栏 -->
       <section class="hero-bar">
         <span class="bar-label">主角</span>
@@ -128,16 +147,18 @@ function costLabel(b: { stamina_cost: number; daily_limit: number; used_today: n
         <button
           class="hero-btn"
           :disabled="!hubScene?.can_sleep"
-          :title="hubScene?.can_sleep ? '睡一觉：恢复体力并进入下一天' : '这里睡不着（需要在有床的地方）'"
+          :title="hubScene?.can_sleep ? '睡一觉：恢复 40% 最大生命与体力并进入下一天' : '这里睡不着（需要在有床的地方）'"
           @click="store.doSleep()"
         >睡觉</button>
-        <!-- 与同行者同寝（恋爱档 + 能睡觉）：第二天早晨一定由她叫醒 -->
+        <!-- 与同行者同寝 / 多人同时入寝（恋爱档 + 能睡觉） -->
         <button
           v-if="sleepTogether?.ok"
           class="hero-btn together-btn"
-          :title="`与${sleepTogether.name ?? '她'}同寝：明天早晨她会叫醒你`"
+          :title="sleepTogether.multi
+            ? `与${sleepTogether.name ?? '她们'}同时入寝（依双方容忍度进入应对或直接共寝）`
+            : `与${sleepTogether.name ?? '她'}同寝：明天早晨她会叫醒你`"
           @click="store.doSleepTogether()"
-        >与她同寝</button>
+        >{{ sleepTogether.multi ? '同时入寝' : '与她同寝' }}</button>
         <button
           class="hero-btn"
           :disabled="hubScene?.id === 'home'"

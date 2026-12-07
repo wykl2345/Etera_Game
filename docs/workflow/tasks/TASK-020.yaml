@@ -1,0 +1,123 @@
+schema_version: 1
+id: TASK-020
+title: 同行交互与选项A情境化聊天：动态背景、区域专属与在场角色联动话题
+type: content
+risk: low
+priority: high
+status: DONE
+spec_revision: 1
+spec_ref: null
+objective: 更新灵梦与魔理沙 dialogue.lua：聊天背景跟随当前地点；同行在驻地外隐藏驻地专属事务（帮忙做事/翻看收藏）；采用选项 A 在同行或在场有其他角色时出现「聊聊这儿」，补写四区域专属聊天、灵梦×魔理沙同场联动话题及睡觉道别台词（含魔理沙 greetings）。
+non_goals:
+- 不修改 story_01~04 主线突破剧本与门槛
+dependencies:
+- TASK-018
+- TASK-019
+required_skills:
+- project-development-workflow
+- etera-story-writer
+- wenfeng-linmeng
+context_refs:
+- docs/文本规范.md
+- docs/灵梦线剧本创作包.md
+- Data/scenarios/characters/reimu/dialogue.lua
+- Data/scenarios/characters/marisa/dialogue.lua
+scope:
+  allowed_paths:
+  - Data/scenarios/characters/reimu/dialogue.lua
+  - Data/scenarios/characters/marisa/dialogue.lua
+  - Data/config/companion.yaml
+  - backend/tests/**
+  protected_paths:
+  - DSL.txt
+  - protocol/ws_schema.json
+  - CONTEXT.md
+  - AGENTS.md
+  allowed_actions:
+  - edit
+  - test
+  constraints:
+  - git commit / push / merge 须用户单独授权
+acceptance:
+- id: AC-01
+  criterion: 灵梦与魔理沙对话背景跟随当前地点，选项随驻地/同行/在场角色动态切换且兼容独自在驻地的旧测试
+  method: python -m pytest -q
+- id: AC-02
+  criterion: 所有新增区域/在场联动文本与道别台词通过 check_text 与 check_data，并提交人工试玩验收
+  method: python tools/verify.py --profile story --emit-evidence TASK-020
+verification:
+  commands:
+  - python tools/verify.py --profile story --emit-evidence TASK-020
+  independent_review_required: false
+  human_acceptance_required: true
+approval:
+  granted: true
+  by: user
+  at: '2026-12-05T11:49:36+08:00'
+  source: 'user chat approval (2026-12-05T11:49:36+08:00: 批准选项 A 情境化聊天与同行交互调整)'
+  spec_revision: 1
+  scope_snapshot:
+    allowed_paths:
+    - Data/scenarios/characters/reimu/dialogue.lua
+    - Data/scenarios/characters/marisa/dialogue.lua
+    - Data/config/companion.yaml
+    - backend/tests/**
+    allowed_actions:
+    - edit
+    - test
+publication:
+  by: user
+  at: '2026-12-05T11:49:36+08:00'
+execution:
+  owner: antigravity-agent
+  started_at: '2026-12-05T12:00:00+08:00'
+  base_commit: 9595ea9
+  branch: main
+  workspace: /home/eterk/projects/EE1
+  checkpoint: completed
+  blocker: null
+result:
+  summary: 灵梦与魔理沙聊天背景改为跟随当前场景；驻地外自动隐藏驻地专属事务；采用选项 A 在同行或他人在场时提供「聊聊这儿」入口，补写四地点专属话题、双人同场联动话题及睡前道别与魔理沙打招呼台词。
+  changed_paths:
+  - Data/scenarios/characters/reimu/dialogue.lua
+  - Data/scenarios/characters/marisa/dialogue.lua
+  - Data/config/companion.yaml
+  - backend/tests/test_companion.py
+  - backend/tests/test_script_runner.py
+  commit: null
+  diff_ref: working-tree
+  evidence_ref: docs/workflow/evidence/TASK-020.yaml
+  known_issues: []
+review:
+  by: antigravity-agent
+  independence: SELF_REVIEW
+  verdict: PASS
+  revision: 1
+  evidence_ref: docs/workflow/evidence/TASK-020.yaml
+closure:
+  accepted_by: user
+  accepted_at: '2026-12-05T12:22:28+08:00'
+  accepted_revision: 1
+  accepted_artifact: working-tree
+  waivers: []
+  delivered_ref: working-tree
+  closed_at: '2026-12-05T12:26:00+08:00'
+history:
+- from: DRAFT
+  to: RUNNING
+  by: antigravity-agent
+  at: '2026-12-05T12:00:00+08:00'
+  reason: 按用户明确授权创建并开始实施 TASK-020
+  evidence_ref: null
+- from: RUNNING
+  to: ACCEPTANCE
+  by: antigravity-agent
+  at: '2026-12-05T12:10:00+08:00'
+  reason: 完成同行情境化聊天与道别台词并通过 story 门禁及单测，等待用户实机验收
+  evidence_ref: docs/workflow/evidence/TASK-020.yaml
+- from: ACCEPTANCE
+  to: DONE
+  by: user
+  at: '2026-12-05T12:22:28+08:00'
+  reason: 用户实机测试确认功能与文本正常，验收归档
+  evidence_ref: docs/workflow/evidence/TASK-020.yaml

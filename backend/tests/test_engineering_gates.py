@@ -47,7 +47,7 @@ def test_check_data_catches_common_regressions(tmp_path):
         encoding="utf-8",
     )
 
-    # 2. 注入非法 require_time / date_scene + 旧制 1→2 阈值
+    # 2. 注入非法 require_time / date_scene / require_scene + 旧制 1→2 阈值
     bad_lua = tmp_path / "Data/scenarios/characters/reimu/daily_bad.lua"
     bad_lua.write_text(
         """-- 1→2 档测试
@@ -59,6 +59,7 @@ return {
         order = 99,
         require_relation = 10,
         require_time = "midnight",
+        require_scene = "nowhere",
         date_scene = "nowhere",
     },
     execute = function() end
@@ -72,6 +73,7 @@ return {
     assert "favorite_items" in joined
     assert "死字段" in joined
     assert "require_time" in joined
+    assert "require_scene" in joined
     assert "date_scene" in joined
     assert "旧制" in joined
 

@@ -10,6 +10,7 @@ return {
         label = "一起修行",
         order = 20,
         require_relation = 60,
+        require_scene = "hakurei_shrine",
         stamina_cost = 20,
         daily_limit = 1,
     },

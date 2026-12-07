@@ -29,7 +29,8 @@ return {
             return
         end
 
-        -- 触发事件
+        -- 触发事件（挂咖啡店专用 BGM，结束回 Hub 时由引擎自动切回地点 BGM）
+        ui.play_music("cafe", 0.7, true)
         ui.show_image("reimu_normal", "right")
         ui.text("灵梦在咖啡店门口等着你。", "white")
         ui.text("纸门半开，里面飘出咖啡的味道。", "white")

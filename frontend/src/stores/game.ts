@@ -5,7 +5,9 @@
 import { defineStore } from 'pinia'
 import { nextTick } from 'vue'
 import { wsClient } from '../ws/client'
+import { initAudioHandlers, playMusic, playSfx } from '../audio'
 import { type BaseMode, type UiMode } from './uiMode'
+import { useSettingsStore } from './settings'
 
 export type { UiMode } from './uiMode'
 
@@ -77,8 +79,38 @@ type PendingVisual =
   | { seq: number; kind: 'cg'; name: string | null; destructive: boolean }
 
 const UI_LOG_LIMIT = 200
+const SESSION_STORAGE_KEY = 'etera.sessionId'
 /** 覆盖层实例序号（模块级，不需要响应式） */
 let overlaySeq = 0
+
+function loadOrCreateSessionId(): string {
+  const gen = () =>
+    (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '')
+      : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`)
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const existing = sessionStorage.getItem(SESSION_STORAGE_KEY)
+      if (existing && existing.trim()) return existing.trim()
+      const created = gen()
+      sessionStorage.setItem(SESSION_STORAGE_KEY, created)
+      return created
+    }
+  } catch {
+    // 禁用存储时退回内存生成
+  }
+  return gen()
+}
+
+function saveSessionId(id: string): void {
+  try {
+    if (typeof sessionStorage !== 'undefined' && id) {
+      sessionStorage.setItem(SESSION_STORAGE_KEY, id)
+    }
+  } catch {
+    // 忽略存储权限异常
+  }
+}
 
 /** 调试开关：开发模式默认开；生产用 localStorage.setItem('etera.uiDebug','1') */
 function uiDebugEnabled(): boolean {
@@ -174,6 +206,10 @@ export interface HubButton {
   daily_limit: number
   /** 今天已用次数（无上限时为 null） */
   used_today: number | null
+  /** 仅在指定地点出现（空数组 = 不限） */
+  require_scene?: string[]
+  /** 同行者声明式门槛 */
+  require_companion?: boolean | string[] | null
   /** 非空 = 这是约会：值是从哪个地点发起（ADR-0013） */
   date_scene?: string
   /** 约会按钮：她是否就在你身边（前端加「同行」标记） */
@@ -201,7 +237,11 @@ export interface CompanionInfo {
 export interface SleepTogetherState {
   ok: boolean
   char: string | null
+  chars?: string[]
+  multi?: boolean
   name?: string
+  pair_state?: string
+  pair_tolerance?: number
   reason: string | null
 }
 
@@ -264,16 +304,28 @@ export interface ShopGood {
   affordable: boolean
 }
 
+export interface PairRelationInfo {
+  char_id: string
+  name: string
+  tolerance: number
+  state: string
+  state_label: string
+}
+
 /** 角色一览/详情数据（后端 characters.list） */
 export interface CharacterInfo {
   char_id: string
   name: string
   title: string
   tags: string[]
+  tag_labels?: string[]
   relation: number
   /** 关系阶段：explicit=true 表示由突破事件设定，否则按好感度自动推算 */
   relation_stage: { label: string; key: string; explicit: boolean; auto_label: string }
+  /** 与其他角色的容忍度/关系状态（TASK-013） */
+  pair_relations?: PairRelationInfo[]
   location: string
+  location_name?: string
   stats: Record<string, number>
   flags: Record<string, unknown>
   /** 自定义能力（剧本 data.define_stat 注册） */
@@ -306,6 +358,7 @@ interface GameState {
   /** 当前等待结束信号的剧本事件；用于丢弃旧事件的迟到 event.done */
   pendingEvent: { name: string; epoch: number } | null
   wsUrl: string
+  sessionId: string
   connected: boolean
   /** 曾经连上后断开（后端崩溃/重启）——显示恢复遮罩，而不是停在旧画面 */
   connectionLost: boolean
@@ -334,6 +387,8 @@ interface GameState {
   hubCharacters: HubCharacter[]
   /** Hub：剧本注册的行动按钮 */
   hubButtons: HubButton[]
+  /** Hub：当前地点的独立行动按钮（不绑定角色） */
+  hubSceneActions: HubButton[]
   /** Hub：当前选中的角色（null = 未选） */
   hubSelectedChar: string | null
   /** 当前事件是否已播完（用于提示"可以返回了"） */
@@ -366,8 +421,10 @@ interface GameState {
   cgImage: string | null
   /** 背包分类筛选 */
   invCategory: 'all' | 'item' | 'equip' | 'skill' | 'key'
-  /** 同行者（null = 独自行动） */
+  /** 主同行者（null = 独自行动，向后兼容旧读取） */
   companion: CompanionInfo | null
+  /** 全部同行者列表（TASK-013 多同行者） */
+  companions: CompanionInfo[]
   /** 本地点可发起的约会（主角行动栏高亮显示） */
   hubDates: HubDate[]
   /** 「与她同寝」可用性 */
@@ -387,6 +444,7 @@ export const useGameStore = defineStore('game', {
     pendingLoadEpoch: null,
     pendingEvent: null,
     wsUrl: DEFAULT_WS,
+    sessionId: loadOrCreateSessionId(),
     connected: false,
     connectionLost: false,
     textFlow: [],
@@ -406,6 +464,7 @@ export const useGameStore = defineStore('game', {
     restoring: false,
     hubCharacters: [],
     hubButtons: [],
+    hubSceneActions: [],
     hubSelectedChar: null,
     eventFinished: false,
     panel: null,
@@ -421,6 +480,7 @@ export const useGameStore = defineStore('game', {
     cgImage: null,
     invCategory: 'all',
     companion: null,
+    companions: [],
     hubDates: [],
     sleepTogether: null,
     companionBubble: null,
@@ -464,7 +524,9 @@ export const useGameStore = defineStore('game', {
           return list.sort((a, b) => b.relation - a.relation)
         case 'location':
           return list.sort(
-            (a, b) => a.location.localeCompare(b.location, 'zh') || byName(a, b),
+            (a, b) =>
+              (a.location_name || a.location).localeCompare(b.location_name || b.location, 'zh')
+              || byName(a, b),
           )
         case 'relation':
         default:
@@ -505,9 +567,15 @@ export const useGameStore = defineStore('game', {
       wsClient.clearHandlers()
       this.bindHandlers()
 
+      if (typeof window !== 'undefined' && typeof wsClient.setAutoReconnect === 'function') {
+        wsClient.setAutoReconnect(true)
+      }
+
       if (wsClient.isConnected) {
         this.connected = true
         this.connectionLost = false
+        wsClient.send({ type: 'session.hello', payload: { session_id: this.sessionId } })
+        this.syncSettings()
         wsClient.send({ type: 'game.list_saves' })
         return
       }
@@ -515,8 +583,14 @@ export const useGameStore = defineStore('game', {
       wsClient.connect(this.wsUrl).then(() => {
         this.connected = true
         this.connectionLost = false
+        wsClient.send({ type: 'session.hello', payload: { session_id: this.sessionId } })
+        this.syncSettings()
         // 拉取存档列表（主菜单"继续游戏"可用性判断）
         wsClient.send({ type: 'game.list_saves' })
+        // 若停留在主菜单，启动主菜单 BGM（浏览器未解锁时会自动挂起至首次点击）
+        if (this.uiMode === 'main_menu') {
+          playMusic('main_menu', 0.65, true)
+        }
       }).catch((e) => {
         console.error('[store] 连接失败', e)
         this.connected = false
@@ -525,6 +599,8 @@ export const useGameStore = defineStore('game', {
 
     /** 注册全部 WS 消息处理器（与连接解耦，便于幂等重绑） */
     bindHandlers(): void {
+      // 音频处理器必须在 clearHandlers() 之后重新注册，否则开局/HMR 后 audio.* 全部丢失
+      initAudioHandlers()
       wsClient.on('ui.text', (m) => {
         const p = (m.payload ?? {}) as { text?: string; color?: string | null; bold?: boolean }
         this.textFlow.push({
@@ -535,6 +611,9 @@ export const useGameStore = defineStore('game', {
         this.scrollToBottom()
       })
       wsClient.on('ui.clear', () => {
+        for (const v of this.pendingVisuals) {
+          if (v.kind === 'character_hide') this.characters.delete(v.charId)
+        }
         this.textFlow = []
         this.resetPresentation()
       })
@@ -591,6 +670,89 @@ export const useGameStore = defineStore('game', {
       wsClient.on('__connection_closed', () => {
         this.connected = false
         this.connectionLost = true
+      })
+      wsClient.on('__reconnected', () => {
+        this.connected = true
+        this.connectionLost = false
+        wsClient.send({ type: 'session.hello', payload: { session_id: this.sessionId } })
+        this.syncSettings()
+        wsClient.send({ type: 'game.list_saves' })
+      })
+      wsClient.on('session.ready', (m) => {
+        const p = (m.payload ?? {}) as {
+          session_id?: string
+          resumed?: boolean
+          mode?: BaseMode
+          dialogue?: unknown[]
+          pending_prompt?: { type?: string; requestId?: string; payload?: Record<string, unknown> } | null
+          active_event?: string
+          event_finished?: boolean
+        }
+        if (p.session_id) {
+          this.sessionId = p.session_id
+          saveSessionId(p.session_id)
+        }
+        this.syncSettings()
+        if (!p.resumed) {
+          if (this.uiMode !== 'main_menu') {
+            this.backToMenu()
+            this.showToast('服务器已重启，未能恢复会话，请读档继续')
+          }
+          return
+        }
+        this.connected = true
+        this.connectionLost = false
+        this.panel = null
+        this.detailChar = null
+        this.clearOverlay('ws', 'session-resume')
+
+        if (p.mode === 'game') {
+          this.resetMode('game', 'ws', 'session-resume')
+          this.choice = null
+          this.input = null
+          this.eventFinished = Boolean(p.event_finished)
+          const dialogue = Array.isArray(p.dialogue) ? p.dialogue : []
+          this.restoreDialogue(dialogue)
+          if (p.active_event && !this.eventFinished) {
+            this.pendingEvent = { name: p.active_event, epoch: this.uiEpoch }
+          }
+          const prompt = p.pending_prompt
+          if (prompt && prompt.type === 'ui.ask_choice') {
+            const pp = prompt.payload ?? {}
+            this.choice = {
+              requestId: prompt.requestId ?? '',
+              options: (Array.isArray(pp.options) ? pp.options : []).map(String),
+            }
+            this.awaitingChoice = true
+            this.autoAdvance = false
+          } else if (prompt && prompt.type === 'ui.ask_input') {
+            const pp = prompt.payload ?? {}
+            this.input = {
+              requestId: prompt.requestId ?? '',
+              prompt: String(pp.prompt ?? ''),
+              default: String(pp.default ?? ''),
+              maxLength: Number(pp.max_length ?? 100),
+            }
+            this.autoAdvance = false
+          } else if (prompt && prompt.type === 'minigame.start') {
+            const pp = prompt.payload ?? {}
+            const gameId = String(pp.game_id ?? '')
+            this.openOverlay(
+              'minigame',
+              { gameId, options: pp.options ?? {} },
+              prompt.requestId ?? null,
+              'ws',
+              'session-resume-minigame',
+            )
+            this.autoAdvance = false
+            if (gameId === 'slime_battle') playMusic('battle', 0.7, true)
+          } else if (this.eventFinished && !this.textFlow.length) {
+            this.enterHub('ws', 'session-resume-empty')
+          }
+        } else if (p.mode === 'hub') {
+          this.resetMode('hub', 'ws', 'session-resume')
+        }
+        this.showToast('已恢复上次进度')
       })
       wsClient.on('status.sync', (m) => {
         this.status = (m.payload ?? {}) as unknown as StatusData
@@ -659,10 +821,10 @@ export const useGameStore = defineStore('game', {
       // 卖出结果
       wsClient.on('sell.result', (m) => {
         const p = (m.payload ?? {}) as {
-          ok?: boolean; item?: string; income?: number; reason?: string
+          ok?: boolean; item?: string; name?: string; income?: number; reason?: string
         }
         if (p.ok) {
-          this.showToast(`卖出 ${p.item}（+${p.income} 文）`)
+          this.showToast(`卖出 ${p.name ?? p.item}（+${p.income} 文）`)
           this.refreshInventory()
           // 钱变了 → 重新拉一次商品，让「买入」按钮的可买状态立即更新
           if (this.panel === 'shop') wsClient.send({ type: 'game.shop' })
@@ -674,10 +836,10 @@ export const useGameStore = defineStore('game', {
       // 购买结果
       wsClient.on('buy.result', (m) => {
         const p = (m.payload ?? {}) as {
-          ok?: boolean; item?: string; count?: number; cost?: number; reason?: string
+          ok?: boolean; item?: string; name?: string; count?: number; cost?: number; reason?: string
         }
         if (p.ok) {
-          this.showToast(`买了 ${p.item} ×${p.count}（-${p.cost} 文）`)
+          this.showToast(`买了 ${p.name ?? p.item} ×${p.count}（-${p.cost} 文）`)
           wsClient.send({ type: 'game.shop' })   // 刷新价格可买状态
         } else {
           this.showToast(p.reason ?? '购买失败')
@@ -687,12 +849,12 @@ export const useGameStore = defineStore('game', {
       // 送礼结果
       wsClient.on('gift.result', (m) => {
         const p = (m.payload ?? {}) as {
-          ok?: boolean; item?: string; gain?: number; relation?: number
+          ok?: boolean; item?: string; name?: string; gain?: number; relation?: number
           liked?: boolean; reason?: string
         }
         if (p.ok) {
           const liked = p.liked ? "（对方很喜欢！）" : ""
-          this.showToast(`送出 ${p.item}，好感 +${p.gain}${liked}（现在 ${p.relation}）`)
+          this.showToast(`送出 ${p.name ?? p.item}，好感 +${p.gain}${liked}（现在 ${p.relation}）`)
           this.panel = null
           this.giftChar = null
         } else {
@@ -702,10 +864,11 @@ export const useGameStore = defineStore('game', {
 
       // 移动结果
       wsClient.on('move.result', (m) => {
-        const p = (m.payload ?? {}) as { ok?: boolean; reason?: string | null; name?: string }
+        const p = (m.payload ?? {}) as { ok?: boolean; reason?: string | null; name?: string; scene?: string }
         if (p.ok) {
           this.showToast(`来到 ${p.name ?? ''}`)
           this.hubSelectedChar = null
+          playSfx(p.scene === 'home' ? 'door' : 'step', 0.55)
         } else {
           this.showToast(p.reason ?? '无法移动')
         }
@@ -713,14 +876,20 @@ export const useGameStore = defineStore('game', {
 
       // 睡觉结果
       wsClient.on('sleep.result', (m) => {
-        const p = (m.payload ?? {}) as { ok?: boolean; reason?: string | null }
+        const p = (m.payload ?? {}) as { ok?: boolean; together?: boolean; reason?: string | null }
         if (p.ok) {
+          // 同时入寝在发包时已先行切到 game 等 QTE；仅补充 autoAdvance 与提示
+          if (this.uiMode === 'game' && p.together && this.pendingEvent?.name === 'day_advance') {
+            this.autoAdvance = true
+            this.showToast('睡了一觉，恢复了部分生命与体力')
+            return
+          }
           // 睡觉只从 Hub 发起；若结果迟到而玩家已回主菜单，不能把界面拽进空游戏页
           if (this.uiMode !== 'hub') {
             this.logIgnored('sleep.result')
             return
           }
-          this.showToast('睡了一觉，体力恢复了')
+          this.showToast('睡了一觉，恢复了部分生命与体力')
           this.hubSelectedChar = null
           // 新的一天可能有早晨事件（会弹对话/选项）—— 必须切到叙事界面，
           // 否则 Hub 不渲染 ChoiceMenu，选项"消失"而脚本一直挂着。
@@ -735,6 +904,9 @@ export const useGameStore = defineStore('game', {
           // 睡觉后的 on_day_begin 结束信号沿用 day_advance
           this.pendingEvent = { name: 'day_advance', epoch: this.uiEpoch }
         } else {
+          if (p.together && this.uiMode === 'game') {
+            this.enterHub('ws', 'sleep-together-failed')
+          }
           this.showToast(p.reason ?? '睡不着')
         }
       })
@@ -767,11 +939,15 @@ export const useGameStore = defineStore('game', {
           name?: string
           reason?: string | null
           companion?: CompanionInfo | null
+          companions?: CompanionInfo[]
         }
         if (p.ok) {
           if (p.action === 'invite') this.showToast(`${p.name ?? '她'}跟你一起走了`)
-          else if (p.action === 'leave') this.showToast('她回去了')
-          this.companion = p.companion ?? null
+          else if (p.action === 'leave') this.showToast(p.name ? `${p.name}回去了` : '她回去了')
+          this.companions = Array.isArray(p.companions)
+            ? p.companions
+            : (p.companion ? [p.companion] : [])
+          this.companion = p.companion ?? this.companions[0] ?? null
           // 按钮可用性可能变了（同行者影响 Hub 数据），重新拉一次
           wsClient.send({ type: 'game.hub' })
         } else {
@@ -813,15 +989,21 @@ export const useGameStore = defineStore('game', {
           scene?: HubScene
           characters?: HubCharacter[]
           buttons?: HubButton[]
+          scene_actions?: HubButton[]
           dates?: HubDate[]
           companion?: CompanionInfo | null
+          companions?: CompanionInfo[]
           sleep_together?: SleepTogetherState | null
         }
         this.hubScene = p.scene ?? null
         this.hubCharacters = p.characters ?? []
         this.hubButtons = p.buttons ?? []
+        this.hubSceneActions = p.scene_actions ?? []
         this.hubDates = p.dates ?? []
-        this.companion = p.companion ?? null
+        this.companions = Array.isArray(p.companions)
+          ? p.companions
+          : (p.companion ? [p.companion] : [])
+        this.companion = p.companion ?? this.companions[0] ?? null
         this.sleepTogether = p.sleep_together ?? null
         // Hub 也显示地点背景：进入/移动后立即同步（移动时后端还会先推 ui.background_set）
         if (this.uiMode === 'hub' && p.scene?.background) {
@@ -896,15 +1078,17 @@ export const useGameStore = defineStore('game', {
           this.logIgnored('minigame.start')
           return
         }
-        const p = (m.payload ?? {}) as { game_id?: string }
+        const p = (m.payload ?? {}) as { game_id?: string; options?: Record<string, unknown> }
+        const gameId = p.game_id ?? ''
         this.openOverlay(
           'minigame',
-          { gameId: p.game_id ?? '' },
+          { gameId, options: p.options ?? {} },
           m.requestId ?? null,
           'ws',
           'minigame-start',
         )
         this.autoAdvance = false
+        if (gameId === 'slime_battle') playMusic('battle', 0.7, true)
       })
     },
 
@@ -922,6 +1106,7 @@ export const useGameStore = defineStore('game', {
       this.textFlow = []
       this.resetPresentation()
       this.background = null
+      this.cgImage = null
       this.characters.clear()
 
       for (const raw of entries) {
@@ -932,6 +1117,7 @@ export const useGameStore = defineStore('game', {
             this.textFlow = []
             this.resetPresentation()
             this.background = null
+            this.cgImage = null
             this.characters.clear()
             break
           case 'ui.text':
@@ -943,6 +1129,9 @@ export const useGameStore = defineStore('game', {
             break
           case 'ui.background_set':
             this.background = String(p.name ?? '')
+            break
+          case 'ui.cg':
+            this.cgImage = (p.name as string | null | undefined) ?? null
             break
           case 'ui.character_show':
             this.characters.set(String(p.char_id ?? ''), {
@@ -1223,6 +1412,8 @@ export const useGameStore = defineStore('game', {
       this.eventFinished = false
       this.companionBubble = null
       this.companion = null
+      this.companions = []
+      this.hubSceneActions = []
       this.hubDates = []
       this.sleepTogether = null
       this.pendingEvent = { name: 'on_game_start', epoch: this.uiEpoch }
@@ -1248,9 +1439,22 @@ export const useGameStore = defineStore('game', {
       this.eventFinished = false
       this.companionBubble = null
       this.companion = null
+      this.companions = []
+      this.hubSceneActions = []
       this.hubDates = []
       this.sleepTogether = null
-      wsClient.send({ type: 'game.abort' })
+      wsClient.send({ type: 'game.abort', payload: { to_menu: true } })
+      // 返回主菜单时切回主菜单 BGM（素材缺失时自动静默）
+      playMusic('main_menu', 0.65, true)
+    },
+
+    reconnectNow(): void {
+      if (typeof wsClient.reconnectNow === 'function') {
+        wsClient.reconnectNow().catch((e) => {
+          console.error('[store] 重连失败', e)
+          this.showToast('重连失败，请确认后端是否在线')
+        })
+      }
     },
 
     /** ── 存档界面（模式栈：save/load）────────────────── */
@@ -1417,6 +1621,7 @@ export const useGameStore = defineStore('game', {
         this.showToast(btn.reason ?? '该行动当前不可用')
         return
       }
+      playSfx('click', 0.55)
       this.autoAdvance = true      // 事件内对话连续播放，不用一段一点
       this.eventFinished = false
       // 新事件是独立场景：清掉上一段的文本/背景/立绘，避免累积成一团
@@ -1438,9 +1643,12 @@ export const useGameStore = defineStore('game', {
       wsClient.send({ type: 'game.companion_invite', payload: { char: charId } })
     },
 
-    /** 结束同行：她回自己的常驻地点 */
-    leaveCompanion(): void {
-      wsClient.send({ type: 'game.companion_leave' })
+    /** 结束同行（传 charId 时仅令该角色离开，不传时全员回去） */
+    leaveCompanion(charId?: string): void {
+      wsClient.send({
+        type: 'game.companion_leave',
+        payload: charId ? { char: charId } : {},
+      })
     },
 
     /** 点同行者头像：随机招呼一句（气泡显示，不进入叙事界面） */
@@ -1472,6 +1680,7 @@ export const useGameStore = defineStore('game', {
         return
       }
       this.eventFinished = false
+      this.autoAdvance = true
       this.resetMode('game', 'user', 'sleep-together')
       this.textFlow = []
       this.resetPresentation()
@@ -1580,11 +1789,13 @@ export const useGameStore = defineStore('game', {
     /** 玩家点击游戏画面：推进文本（背景/文本区委托） */
     advanceText(): void {
       this.textAdvanceTick++
+      playSfx('page', 0.45)
     },
 
     /** 玩家选择选项（1-based index） */
     choose(index: number): void {
       if (!this.choice) return
+      playSfx('click', 0.55)
       wsClient.send({
         type: 'choice.made',
         requestId: this.choice.requestId,
@@ -1609,6 +1820,15 @@ export const useGameStore = defineStore('game', {
 
     scrollToBottom(): void {
       // 由 TextFlow 组件通过 watch 处理滚动
+    },
+
+    /** 将前端偏好设置（如每日最大早安事件数）同步到服务端 */
+    syncSettings(): void {
+      const settings = useSettingsStore()
+      wsClient.send({
+        type: 'game.settings',
+        payload: { max_morning_events: settings.maxMorningEvents },
+      })
     },
   },
 })
