@@ -9,7 +9,7 @@ return {
         order = 10,
         require_scene = "home",
         stamina_cost = 20,
-        daily_limit = 2,
+        daily_limit = 0,
     },
 
     execute = function()

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -36,7 +37,7 @@ class HubButton:
     event: str = ""
     order: int = 100
     source: str = ""
-    require_flag: Optional[str] = None
+    require_flag: Any = None
     require_relation: Optional[int] = None
     # 该 flag 为真时按钮直接隐藏（一次性剧情用：做完就不再显示入口）
     hide_flag: Optional[str] = None
@@ -55,8 +56,12 @@ class HubButton:
     # 约会入口：脚本开场所在的地点 id（不是目的地）。非空表示"这是一个约会"，
     # 前端会把它从角色行动列表移到主角行动栏的「约会」高亮按钮上（ADR-0013）。
     date_scene: str = ""
-    # 是否跳过时段推进（常驻配置/恋爱仙人等工具类地点行动设为 True）
+    # 是否跳过时段推进（对话与剧情默认不耗时，行动与约会默认耗时；显式声明优先）
     no_time_cost: bool = False
+    # Hub 语义分类（main_story/arc_story/daily_story/date/dialogue/action/system 等）
+    category: str = ""
+    # 所属中长篇名称（用于提示框与按钮分组副标题）
+    arc_title: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -64,7 +69,11 @@ class HubButton:
             "label": self.label,
             "event": self.event,
             "order": self.order,
-            "require_flag": self.require_flag,
+            "require_flag": (
+                list(self.require_flag)
+                if isinstance(self.require_flag, list)
+                else self.require_flag
+            ),
             "require_relation": self.require_relation,
             "hide_flag": self.hide_flag,
             "stamina_cost": self.stamina_cost,
@@ -79,6 +88,8 @@ class HubButton:
             ),
             "date_scene": self.date_scene,
             "no_time_cost": self.no_time_cost,
+            "category": self.category,
+            "arc_title": self.arc_title,
         }
 
 
@@ -231,9 +242,18 @@ class ScenarioLoader:
         daily_limit = _int_field("daily_limit")
         require_day_min = _int_field("require_day_min")
         require_time = self._hub_get(hub, "require_time", "") or ""
-        require_flag = self._hub_get(hub, "require_flag")
+        require_flag = self._parse_flag_req(self._hub_get(hub, "require_flag"))
         require_companion = self._parse_companion_req(self._hub_get(hub, "require_companion", None))
-        no_time_cost = bool(self._hub_get(hub, "no_time_cost", False))
+        raw_cat = str(self._hub_get(hub, "category", "") or "").strip()
+        category = raw_cat or self._infer_category(on_event, str(date_scene))
+        arc_title = str(self._hub_get(hub, "arc_title", "") or "").strip()
+        raw_ntc = self._hub_get(hub, "no_time_cost", None)
+        if raw_ntc is not None:
+            no_time_cost = bool(raw_ntc)
+        else:
+            no_time_cost = category in {
+                "dialogue", "main_story", "arc_story", "daily_story", "system",
+            }
         require_relation = self._hub_get(hub, "require_relation")
         try:
             require_relation = (
@@ -248,7 +268,7 @@ class ScenarioLoader:
             event=on_event,
             order=order,
             source=rel,
-            require_flag=str(require_flag) if require_flag else None,
+            require_flag=require_flag,
             require_relation=require_relation,
             hide_flag=str(hide_flag) if hide_flag else None,
             stamina_cost=stamina_cost,
@@ -259,7 +279,38 @@ class ScenarioLoader:
             require_companion=require_companion,
             date_scene=str(date_scene),
             no_time_cost=no_time_cost,
+            category=category,
+            arc_title=arc_title,
         )
+
+    @staticmethod
+    def _infer_category(on_event: str, date_scene: str) -> str:
+        """按约定事件名自动归类（不改受保护 story_01~04 文件也能准确识别主线与不耗时）。"""
+        if date_scene:
+            return "date"
+        if on_event.startswith("dialogue:"):
+            return "dialogue"
+        if re.match(r"^story:[a-z0-9_]+_0[1-4]$", on_event):
+            return "main_story"
+        if on_event.startswith("story:"):
+            return "daily_story"
+        if on_event == "action:scene_love_fairy":
+            return "system"
+        return "action"
+
+    @staticmethod
+    def _parse_flag_req(raw: Any) -> Any:
+        if not raw:
+            return None
+        if isinstance(raw, str):
+            s = raw.strip()
+            return s or None
+        values = getattr(raw, "values", None)
+        seq = list(values()) if callable(values) else (raw if isinstance(raw, (list, tuple, set)) else [raw])
+        out = [str(x).strip() for x in seq if str(x).strip()]
+        if not out:
+            return None
+        return out[0] if len(out) == 1 else out
 
     @staticmethod
     def _parse_companion_req(raw: Any) -> Any:

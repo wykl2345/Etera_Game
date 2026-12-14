@@ -27,6 +27,8 @@ class Scene:
     can_sleep: bool = False
     # 可睡觉但需要某个 flag 才开放（如神社留宿要求完成主线 3/4）
     sleep_require_flag: str = ""
+    # 允许在此【休息一会】（默认全地点可用，可在 scenes.yaml 用 can_rest: false 禁用）
+    can_rest: bool = True
     shop: str = ""
     background: str = ""
     # BGM id（resources/audio/music/{id}.mp3|wav|ogg）；None = 回落 default_music，"" = 显式静音
@@ -42,6 +44,7 @@ class Scene:
             "desc": self.desc,
             "can_sleep": self.can_sleep,
             "sleep_require_flag": self.sleep_require_flag,
+            "can_rest": self.can_rest,
             "shop": self.shop,
             "background": self.background,
             "music": self.music,
@@ -116,6 +119,7 @@ class SceneRegistry:
                 desc=str(spec.get("desc", "")),
                 can_sleep=bool(spec.get("sleep", False)),
                 sleep_require_flag=str(spec.get("sleep_require_flag", "") or ""),
+                can_rest=bool(spec.get("can_rest", True)),
                 shop=str(spec.get("shop", "") or ""),
                 background=str(spec.get("background", "") or ""),
                 music=str(spec["music"]) if "music" in spec and spec["music"] is not None else None,
@@ -156,6 +160,13 @@ class SceneRegistry:
             if not ctx.get_global_flag(ns, key, False):
                 return False
         return True
+
+    def can_rest(self, scene_id: str) -> bool:
+        """当前地点是否允许【休息一会】（未配置场景表时降级为允许）。"""
+        if not self._scenes:
+            return True
+        scene = self._scenes.get(scene_id)
+        return bool(scene.can_rest) if scene else False
 
     def music_of(self, scene_id: str, time_of_day: Optional[str] = None) -> str:
         """地点 BGM id：evening/night 优先 music_night，其次 music；显式 "" 表示静音，未配置(None)回落 default_music。"""

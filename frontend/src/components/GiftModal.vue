@@ -12,6 +12,10 @@ const charName = computed(
     ?? '对方',
 )
 
+const giftableItems = computed(() =>
+  inventory.value.filter((it) => it.giftable !== false),
+)
+
 onMounted(() => {
   if (!store.inventory.length) {
     // 首次打开时拉一次背包
@@ -29,7 +33,7 @@ onMounted(() => {
       </header>
 
       <ul class="items">
-        <li v-for="it in inventory" :key="it.id" class="item">
+        <li v-for="it in giftableItems" :key="it.id" class="item">
           <div class="info">
             <div class="line1">
               <span class="name">{{ it.name }}</span>
@@ -40,8 +44,8 @@ onMounted(() => {
           </div>
           <button class="give" @click="store.sendGift(it.id)">送出</button>
         </li>
-        <li v-if="!inventory.length" class="empty">
-          （背包是空的 —— 去人间之里的市集买点东西吧）
+        <li v-if="!giftableItems.length" class="empty">
+          （没有可作为礼物送出的物品 —— 去人间之里的市集买点东西吧）
         </li>
       </ul>
 

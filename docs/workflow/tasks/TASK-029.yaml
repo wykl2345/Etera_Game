@@ -1,0 +1,124 @@
+schema_version: 1
+id: TASK-029
+title: 角色对话每日软上限（前3次正常、后续+1）与属性锻炼解除每日硬上限
+type: feature
+risk: low
+priority: normal
+status: ACCEPTANCE
+spec_revision: 1
+spec_ref: null
+objective: 解除角色「聊聊」（灵梦/魔理沙）每日硬上限置灰限制，改为每日按角色前 3 次有效交互（不含「告辞」）获取正常好感收益、第 4 次起统一好感 +1 并在对话结算行提示「今日常规好感次数已满」（「帮忙做事」仍正常扣 5 体力且剧情/碎片照常触发）；同时取消「一起修行」与「自主锻炼」的每日硬上限（保留体力与好感门槛），保持「打零工」与「采集」的每日硬上限不变。
+non_goals:
+- 不改动打零工（daily_limit=2）与森林采集（daily_limit=3）的每日次数限制
+- 不修改 Hub 按钮角标展示样式（不在按钮上额外显示全额计数）
+- 不改动 story_01~04 主线突破事件与 protected_paths
+dependencies: []
+required_skills:
+- project-development-workflow
+context_refs:
+- Data/scenarios/characters/reimu/dialogue.lua
+- Data/scenarios/characters/marisa/dialogue.lua
+- Data/scenarios/characters/reimu/training.lua
+- Data/scenarios/daily/train_home.lua
+- backend/tests/test_ws_gateway.py
+- backend/tests/test_script_runner.py
+scope:
+  allowed_paths:
+  - Data/scenarios/characters/reimu/dialogue.lua
+  - Data/scenarios/characters/marisa/dialogue.lua
+  - Data/scenarios/characters/reimu/training.lua
+  - Data/scenarios/daily/train_home.lua
+  - backend/tests/test_ws_gateway.py
+  - backend/tests/test_script_runner.py
+  protected_paths:
+  - DSL.txt
+  - protocol/ws_schema.json
+  - CONTEXT.md
+  - AGENTS.md
+  - docs/灵梦线剧本创作包.md
+  - Data/scenarios/characters/reimu/story_*.lua
+  allowed_actions:
+  - edit
+  - test
+  constraints:
+  - git commit / push / merge 须用户单独授权
+acceptance:
+- id: AC-01
+  criterion: 灵梦与魔理沙「聊聊」每日不限次可点，前 3 次有效交互正常加好感、第 4 次起每次 +1 并提示今日常规好感次数已满；「告辞」+0 且不耗次数；「帮忙做事」第 4 次起仍扣体力 5；跨天重置。
+  method: python tools/verify.py --profile all
+- id: AC-02
+  criterion: 「一起修行」与「自主锻炼」取消每日硬上限，「打零工」与「采集」仍保留每日硬上限并正常置灰，全量 7 项门禁全绿。
+  method: python tools/verify.py --profile all
+verification:
+  commands:
+  - python tools/verify.py --profile all --emit-evidence TASK-029
+  independent_review_required: false
+  human_acceptance_required: true
+approval:
+  granted: true
+  by: user
+  at: '2026-12-10T14:09:05+08:00'
+  source: 'user chat approval (2026-12-10T14:09:05+08:00: 确认对话软上限、属性锻炼解除硬上限、打工采集维持限制并启动开发服务)'
+  spec_revision: 1
+  scope_snapshot:
+    allowed_paths:
+    - Data/scenarios/characters/reimu/dialogue.lua
+    - Data/scenarios/characters/marisa/dialogue.lua
+    - Data/scenarios/characters/reimu/training.lua
+    - Data/scenarios/daily/train_home.lua
+    - backend/tests/test_ws_gateway.py
+    - backend/tests/test_script_runner.py
+    allowed_actions:
+    - edit
+    - test
+publication:
+  by: user
+  at: '2026-12-10T14:09:05+08:00'
+execution:
+  owner: antigravity-agent
+  started_at: '2026-12-10T14:10:00+08:00'
+  base_commit: c861ac9
+  branch: main
+  workspace: /home/eterk/projects/EE1
+  checkpoint: awaiting_human_acceptance
+  blocker: null
+result:
+  summary: 解除灵梦/魔理沙「聊聊」每日硬上限置灰并改为按角色每天前 3 次正常加好感、第 4 次起每次仅 +1 并于结算行提示「今日常规好感次数已满」（「告辞」+0 且不占名额，「帮忙做事」仍扣 5 体力且碎片/剧情照常触发）；取消「一起修行」与「自主锻炼」每日硬上限，保留「打零工」与「采集」每日硬上限；补充 2 项软上限回归测试并更新 Hub 门禁测试，全量 7 项门禁全绿（304 passed）。
+  changed_paths:
+  - Data/scenarios/characters/reimu/dialogue.lua
+  - Data/scenarios/characters/marisa/dialogue.lua
+  - Data/scenarios/characters/reimu/training.lua
+  - Data/scenarios/daily/train_home.lua
+  - backend/tests/test_ws_gateway.py
+  - backend/tests/test_script_runner.py
+  commit: null
+  diff_ref: working-tree
+  evidence_ref: docs/workflow/evidence/TASK-029.yaml
+  known_issues: []
+review:
+  by: antigravity-agent
+  independence: SELF_REVIEW
+  verdict: PASS
+  revision: 1
+  evidence_ref: docs/workflow/evidence/TASK-029.yaml
+closure:
+  accepted_by: null
+  accepted_at: null
+  accepted_revision: null
+  accepted_artifact: null
+  waivers: []
+  delivered_ref: null
+  closed_at: null
+history:
+- from: DRAFT
+  to: RUNNING
+  by: antigravity-agent
+  at: '2026-12-10T14:10:00+08:00'
+  reason: 按用户授权立项并启动 TASK-029（角色对话每日软上限与属性锻炼解除硬上限）
+  evidence_ref: null
+- from: RUNNING
+  to: ACCEPTANCE
+  by: antigravity-agent
+  at: '2026-12-10T14:13:00+08:00'
+  reason: 全量功能测试、文本与数据校验全绿（304 pytest + 38 剧本），提交用户验收
+  evidence_ref: docs/workflow/evidence/TASK-029.yaml

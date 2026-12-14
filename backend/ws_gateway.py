@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import random
 import threading
 import time
@@ -50,6 +51,26 @@ CHARACTER_TAG_LABELS: Dict[str, str] = {
 
 # 睡觉恢复比例：生命与体力按各自最大值的 40% 恢复并封顶
 SLEEP_RECOVERY_RATIO = 0.4
+# 休息恢复比例：跳过当前时段，按最大值的 13% 向上取整恢复生命与体力
+REST_RECOVERY_RATIO = 0.13
+# 剧情提示优先级与分类集合（主线 > 中篇 > 日常剧情）
+STORY_PRIORITY: Dict[str, int] = {
+    "main_story": 0,
+    "arc_story": 1,
+    "daily_story": 2,
+}
+
+
+def _flags_satisfied(ctx: Any, req_flag: Any) -> bool:
+    """校验单条或多条全局 flag（\"ns.key\" 或 [\"ns.key\", ...]）是否全部满足。"""
+    if not req_flag:
+        return True
+    reqs = req_flag if isinstance(req_flag, (list, tuple, set)) else [req_flag]
+    for item in reqs:
+        ns, _, key = str(item).partition(".")
+        if not ctx.get_global_flag(ns, key, False):
+            return False
+    return True
 
 
 def _apply_sleep_recovery(ctx: Any, stamina_penalty: int = 0) -> Tuple[int, int]:
@@ -429,6 +450,7 @@ def _hub_payload(bundle: Any) -> Dict[str, Any]:
         "region_name": scenes.region_name(scene.region) if scene else "",
         "desc": scene.desc if scene else "",
         "can_sleep": scenes.can_sleep(scene_id, bundle.ctx) if scenes else False,
+        "can_rest": scenes.can_rest(scene_id) if scenes else True,
         # 当前地点的背景 id；Hub 也渲染背景，移动时立即切换
         "background": scenes.background_of(scene_id) if scenes else "",
         "music": scenes.music_of(scene_id) if scenes else "",
@@ -458,19 +480,15 @@ def _hub_payload(bundle: Any) -> Dict[str, Any]:
     stamina = bundle.ctx.get_player_stat("stamina", 0)
     items = []
     scene_actions = []
+    story_alerts = []
     for btn in getattr(bundle, "hub_buttons", None) or []:
-        # ── 隐藏类条件 ──
+        # ── 隐藏类条件（除地点外，供跨地点剧情提示框复用） ──
         hide_flag = getattr(btn, "hide_flag", None)
         if hide_flag:
             hns, _, hkey = str(hide_flag).partition(".")
             if bundle.ctx.get_global_flag(hns, hkey, False):
                 continue
-        if btn.require_flag:
-            ns, _, key = str(btn.require_flag).partition(".")
-            if not bundle.ctx.get_global_flag(ns, key, False):
-                continue
-        req_scenes = getattr(btn, "require_scene", None) or []
-        if req_scenes and scene_id not in req_scenes:
+        if not _flags_satisfied(bundle.ctx, getattr(btn, "require_flag", None)):
             continue
         req_comp = getattr(btn, "require_companion", None)
         if req_comp is False and companions:
@@ -491,17 +509,46 @@ def _hub_payload(bundle: Any) -> Dict[str, Any]:
         if req_day and bundle.ctx.get_day() < req_day:
             continue
 
+        char_state = None
         if btn.char:
             if btn.require_relation is not None:
                 if bundle.ctx.get_character_relation(btn.char) < btn.require_relation:
                     continue
-            # 角色必须在当前场景
             char_state = bundle.ctx.get_character(btn.char)
-            if char_state is None or char_state.location != scene_id:
+            if char_state is None:
                 continue
 
         # ── 变灰类条件 ──
         available, reason = _button_state(bundle, btn, stamina)
+
+        req_scenes = getattr(btn, "require_scene", None) or []
+        scene_ok = (not req_scenes) or (scene_id in req_scenes)
+        char_here = (not btn.char) or (char_state is not None and char_state.location == scene_id)
+        category = getattr(btn, "category", "") or ""
+
+        if category in STORY_PRIORITY and not btn.date_scene:
+            target_scene = (
+                req_scenes[0]
+                if req_scenes
+                else (char_state.location if char_state is not None else scene_id)
+            )
+            story_alerts.append({
+                "event": btn.event,
+                "label": btn.label,
+                "category": category,
+                "arc_title": getattr(btn, "arc_title", "") or "",
+                "char": btn.char,
+                "char_name": char_state.name if char_state is not None else "",
+                "scene": target_scene,
+                "scene_name": scenes.name_of(target_scene) if scenes else target_scene,
+                "here": bool(scene_ok and char_here),
+                "available": available,
+                "reason": reason,
+                "order": btn.order,
+            })
+
+        if not scene_ok or not char_here:
+            continue
 
         d = btn.to_dict()
         d["available"] = available
@@ -516,7 +563,20 @@ def _hub_payload(bundle: Any) -> Dict[str, Any]:
 
     items.sort(key=lambda b: (b["char"], b["order"]))
     scene_actions.sort(key=lambda b: (b["order"], b["event"]))
+    story_alerts.sort(
+        key=lambda a: (STORY_PRIORITY.get(a["category"], 99), not a["here"], a["order"], a["event"])
+    )
     chars.sort(key=lambda c: c["char_id"])
+    for c in chars:
+        best_cat = None
+        best_pri = 99
+        for b in items:
+            if b["char"] == c["char_id"] and b.get("category") in STORY_PRIORITY and b["available"]:
+                pri = STORY_PRIORITY[b["category"]]
+                if pri < best_pri:
+                    best_pri = pri
+                    best_cat = b["category"]
+        c["story_badge"] = best_cat
 
     # 本地点可发起的约会：**必须带着她**（同行者）+ date_scene 指向当前地点。
     # 只"在场"不算——约会是同行之后的动作（ADR-0013 §5）。
@@ -535,6 +595,7 @@ def _hub_payload(bundle: Any) -> Dict[str, Any]:
         "buttons": items,
         "scene_actions": scene_actions,
         "dates": dates,
+        "story_alerts": story_alerts,
         "companion": _companion_payload(bundle),
         "companions": _companions_payload(bundle),
         "sleep_together": _sleep_together_state(bundle),
@@ -662,6 +723,11 @@ def handle_gift(bundle: Any, output: UIOutput, payload: Dict[str, Any]) -> None:
     item_name = catalog.item_name(item_id) if catalog else item_id
     item = catalog.item(item_id) if catalog else None
     ch_state = bundle.ctx.get_character(char_id)
+    if item is not None and not item.giftable:
+        output.send({"type": "gift.result",
+                     "payload": {"ok": False, "item": item_id, "name": item_name,
+                                 "reason": f"{item_name}是重要纪念物，不能送出"}})
+        return
     liked = bool(ch_state and item_id in ch_state.favorite_items)
     if liked:  # 对方喜欢的物品 → 好感加成 50%
         gain = int(round(gain * 1.5))
@@ -1339,6 +1405,33 @@ async def handle_connection(
 
                 sleep_fut = loop.run_in_executor(executor, do_sleep, together_chars)
                 sleep_fut.add_done_callback(_drain_future)
+        elif mtype == "game.rest":
+            scenes = getattr(bundle, "scenes", None)
+            current = bundle.ctx.get_location()
+            if scenes is not None and not scenes.can_rest(current):
+                output.send({"type": "rest.result",
+                             "payload": {"ok": False, "reason": "这里不适合休息"}})
+            elif bundle.ctx.get_time_of_day().value == "night":
+                output.send({"type": "rest.result",
+                             "payload": {"ok": False, "reason": "已入夜，请睡觉进入明天"}})
+            else:
+                max_hp = bundle.ctx.get_player_stat("max_hp", 100)
+                cur_hp = bundle.ctx.get_player_stat("hp", max_hp)
+                max_stamina = bundle.ctx.get_player_stat("max_stamina", 100)
+                cur_stamina = bundle.ctx.get_player_stat("stamina", max_stamina)
+                next_hp = min(max_hp, cur_hp + math.ceil(max_hp * REST_RECOVERY_RATIO))
+                next_stamina = min(max_stamina, cur_stamina + math.ceil(max_stamina * REST_RECOVERY_RATIO))
+                bundle.ctx.set_player_stat("hp", next_hp)
+                bundle.ctx.set_player_stat("stamina", next_stamina)
+                nxt = _spend_time(bundle)
+                bundle.api._push_status()
+                output.send({"type": "rest.result", "payload": {
+                    "ok": True,
+                    "time_of_day": nxt,
+                    "hp_delta": next_hp - cur_hp,
+                    "stamina_delta": next_stamina - cur_stamina,
+                }})
+                _send_hub(bundle, output)
         elif mtype == "game.inventory":
             catalog = getattr(bundle, "catalog", None)
             items = []
@@ -1352,7 +1445,9 @@ async def handle_connection(
                     "desc": it.desc if it else "",
                     "category": it.category if it else "item",
                     "category_label": it.category_label if it else "未定义",
+                    "giftable": bool(it.giftable) if it else True,
                     "usable": bool(it.usable) if it else False,
+                    "use_event": it.use_event if it else "",
                     # 回收价：基准价的 50%（物品未定义时按 0）
                     "sell_price": int(it.price * SELL_RATIO) if it else 0,
                 })
@@ -1412,6 +1507,43 @@ async def handle_connection(
                 output.send({"type": "use.result",
                              "payload": {"ok": False, "item": item_id,
                                          "reason": "背包里没有这件东西"}})
+            elif getattr(it, "use_event", ""):
+                use_ev = it.use_event
+                blocked = _persist_blocked(bundle)
+                if blocked:
+                    output.send({"type": "use.result",
+                                 "payload": {"ok": False, "item": item_id,
+                                             "name": it.name, "reason": blocked}})
+                else:
+                    applied = _apply_use_effects(bundle, it)
+                    bundle.ctx.remove_item(item_id, 1)
+                    bundle.api._push_status()
+                    recorder.begin()
+                    session.started = True
+                    session.in_narrative = True
+                    session.active_event = use_ev
+                    session.event_finished = False
+                    cur_session = session
+
+                    def run_item_event() -> None:
+                        try:
+                            ep = bundle.api.begin_event_step()
+                            bundle.bus.emit(use_ev)
+                            bundle.api.flush_after_events(ep)
+                        finally:
+                            cur_session.event_finished = True
+                            output.send({"type": "event.done",
+                                         "payload": {"event": use_ev}})
+                            _send_hub(bundle, output)
+                            _send_characters(bundle, output)
+
+                    output.send({"type": "use.result",
+                                 "payload": {"ok": True, "item": item_id,
+                                             "name": it.name,
+                                             "changes": "，".join(applied) if applied else "展开记忆片段",
+                                             "event": use_ev}})
+                    item_fut = loop.run_in_executor(executor, run_item_event)
+                    item_fut.add_done_callback(_drain_future)
             else:
                 # 应用效果（含概率副作用）
                 applied = _apply_use_effects(bundle, it)

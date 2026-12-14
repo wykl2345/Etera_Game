@@ -7,16 +7,20 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待人工验收（ACCEPTANCE） | 1 |
+| 待人工验收（ACCEPTANCE） | 5 |
 | 草案 / 待拍板（DRAFT） | 5 |
 | 已完成（DONE） | 20 |
-| **合计** | **26** |
+| **合计** | **30** |
 
 ## 待人工验收（ACCEPTANCE）
 
 | ID | 标题 | 类型 | 风险 | 优先级 | 依赖 | 责任人 / 证据 |
 |---|---|---|---|---|---|---|
 | [TASK-012](tasks/TASK-012.yaml) | 实现 event.after_days 真实定时触发与存档恢复（原 T-06 / 审计 T1） | `feature` | `high` | `high` | — | antigravity-agent / `docs/workflow/evidence/TASK-012.yaml` |
+| [TASK-027](tasks/TASK-027.yaml) | 物品 use_event 叙事触发与重要纪念物防误送保护 | `feature` | `normal` | `high` | — | antigravity-agent / `docs/workflow/evidence/TASK-027.yaml` |
+| [TASK-028](tasks/TASK-028.yaml) | 灵梦线中篇连续弧《神社的无名微光》与双 CG 生成接入 | `content` | `normal` | `high` | TASK-027 | antigravity-agent / `docs/workflow/evidence/TASK-028.yaml` |
+| [TASK-029](tasks/TASK-029.yaml) | 角色对话每日软上限（前3次正常、后续+1）与属性锻炼解除每日硬上限 | `feature` | `low` | `normal` | — | antigravity-agent / `docs/workflow/evidence/TASK-029.yaml` |
+| [TASK-030](tasks/TASK-030.yaml) | 剧情与对话入口独立、统一RGB语义提示框、不耗时边界与主角休息行动 | `feature` | `normal` | `high` | TASK-028, TASK-029 | antigravity-agent / `docs/workflow/evidence/TASK-030.yaml` |
 
 ## 草案 / 待拍板（DRAFT）
 

@@ -295,24 +295,46 @@ class TestHubPayload:
 
     @pytest.mark.skipif(not LUPA_AVAILABLE, reason="lupa 不可用")
     def test_payload_greys_out_on_daily_limit(self, tmp_path):
-        """当天次数用完 → 变灰（不隐藏），跨天恢复。"""
+        """打工/采集保留硬上限 → 次数用完变灰且跨天恢复；聊聊与锻炼解除硬上限。"""
         from ws_gateway import _hub_payload
 
         b = self._bundle(tmp_path)
-        b.ctx.set_location("hakurei_shrine")
         b.ctx.set_day(3)
-        # 直接写当天计数，模拟已用 3 次（聊聊上限 3）
-        b.ctx.set_global_flag("_action", "dialogue:reimu:3", 3)
-        payload = _hub_payload(b)
-        dlg = [x for x in payload["buttons"] if x["event"] == "dialogue:reimu"][0]
-        assert dlg["available"] is False
-        assert "3/3" in (dlg["reason"] or "")
 
-        # 换一天 → 计数按天隔离，自动恢复可用
+        # 打零工保留 daily_limit=2：用完后变灰，跨天恢复
+        b.ctx.set_location("market")
+        b.ctx.set_global_flag("_action", "action:scene_work_market:3", 2)
+        market_payload = _hub_payload(b)
+        work = [x for x in market_payload["scene_actions"] if x["event"] == "action:scene_work_market"][0]
+        assert work["daily_limit"] == 2
+        assert work["available"] is False
+        assert "2/2" in (work["reason"] or "")
+
         b.ctx.set_day(4)
-        payload2 = _hub_payload(b)
-        dlg2 = [x for x in payload2["buttons"] if x["event"] == "dialogue:reimu"][0]
-        assert dlg2["available"] is True
+        market_payload2 = _hub_payload(b)
+        work2 = [x for x in market_payload2["scene_actions"] if x["event"] == "action:scene_work_market"][0]
+        assert work2["available"] is True
+
+        # 自宅自主锻炼解除每日硬上限（保留体力消耗）
+        b.ctx.set_location("home")
+        home_payload = _hub_payload(b)
+        train_home = [x for x in home_payload["scene_actions"] if x["event"] == "action:scene_train_home"][0]
+        assert train_home["daily_limit"] == 0
+        assert train_home["used_today"] is None
+        assert train_home["available"] is True
+
+        # 灵梦「聊聊」与「一起修行」解除每日硬上限（不置灰、不显示次数字段）
+        b.ctx.set_location("hakurei_shrine")
+        b.ctx.set_character_relation("reimu", 100)
+        shrine_payload = _hub_payload(b)
+        dlg = [x for x in shrine_payload["buttons"] if x["event"] == "dialogue:reimu"][0]
+        training = [x for x in shrine_payload["buttons"] if x["event"] == "action:reimu_training"][0]
+        assert dlg["daily_limit"] == 0
+        assert dlg["used_today"] is None
+        assert dlg["available"] is True
+        assert training["daily_limit"] == 0
+        assert training["used_today"] is None
+        assert training["available"] is True
 
     @pytest.mark.skipif(not LUPA_AVAILABLE, reason="lupa 不可用")
     def test_scene_filters_characters(self, tmp_path):
@@ -1458,3 +1480,215 @@ def test_ws_game_settings_syncs_max_morning_events(tmp_path):
 
     asyncio.run(_run())
     assert captured == [3, 3]
+
+
+def test_keepsake_non_giftable_and_use_item_event(tmp_path):
+    """TASK-027：博丽神社的御守/记忆碎片不可送出；背包使用记忆碎片触发 use_event 剧本并结算好感与标记。"""
+    from websockets.asyncio.client import connect
+    from websockets.asyncio.server import serve
+    from engine.bootstrap import init_engine
+    from ws_gateway import WSOutput, handle_connection
+
+    pre = init_engine(
+        WSOutput(),
+        scripts_dir=str(SCRIPTS_DIR),
+        characters_dir=str(CHARACTERS_DIR),
+        saves_dir=str(tmp_path),
+    )
+    pre.ctx.add_item("博丽神社的御守", 1)
+    pre.ctx.add_item("frag_cold_teacup", 1)
+    pre.ctx.set_character_relation("reimu", 500)
+    assert pre.save_manager.save(1)
+
+    async def _run():
+        async def handler(ws):
+            await handle_connection(
+                ws, str(SCRIPTS_DIR), str(CHARACTERS_DIR), saves_dir=str(tmp_path),
+            )
+
+        server = await serve(handler, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        task = asyncio.create_task(server.serve_forever())
+        try:
+            async with connect(f"ws://127.0.0.1:{port}") as ws:
+                await ws.send(json.dumps({"type": "game.load", "payload": {"slot_id": 1}}))
+                assert (await _recv_until(ws, "load.result"))["payload"]["ok"] is True
+
+                await ws.send(json.dumps({"type": "game.inventory"}))
+                inv = (await _recv_until(ws, "inventory.data"))["payload"]["items"]
+                by_id = {it["id"]: it for it in inv}
+                assert by_id["博丽神社的御守"]["giftable"] is False
+                assert by_id["frag_cold_teacup"]["giftable"] is False
+                assert by_id["frag_cold_teacup"]["use_event"] == "custom:reimu_glimmer_frag_1"
+
+                # 禁止送出纪念物与记忆碎片
+                await ws.send(json.dumps({"type": "game.gift", "payload": {"char": "reimu", "item": "博丽神社的御守"}}))
+                g1 = await _recv_until(ws, "gift.result")
+                assert g1["payload"]["ok"] is False
+                assert "不能送出" in g1["payload"]["reason"]
+
+                await ws.send(json.dumps({"type": "game.gift", "payload": {"char": "reimu", "item": "frag_cold_teacup"}}))
+                g2 = await _recv_until(ws, "gift.result")
+                assert g2["payload"]["ok"] is False
+
+                # 使用记忆碎片触发剧本事件、消耗物品并结算好感
+                await ws.send(json.dumps({"type": "game.use_item", "payload": {"item": "frag_cold_teacup"}}))
+                u = await _recv_until(ws, "use.result")
+                assert u["payload"]["ok"] is True
+                assert u["payload"]["event"] == "custom:reimu_glimmer_frag_1"
+                done = await _recv_until(ws, "event.done")
+                assert done["payload"]["event"] == "custom:reimu_glimmer_frag_1"
+
+                await ws.send(json.dumps({"type": "game.characters"}))
+                chars = (await _recv_until(ws, "characters.list"))["payload"]["characters"]
+                reimu = next(c for c in chars if c["char_id"] == "reimu")
+                assert reimu["relation"] == 505
+
+                await ws.send(json.dumps({"type": "game.save", "payload": {"slot_id": 2}}))
+                assert (await _recv_until(ws, "save.result"))["payload"]["ok"] is True
+
+                await ws.send(json.dumps({"type": "game.inventory"}))
+                inv2 = (await _recv_until(ws, "inventory.data"))["payload"]["items"]
+                assert all(it["id"] != "frag_cold_teacup" for it in inv2)
+                assert any(it["id"] == "博丽神社的御守" for it in inv2)
+        finally:
+            server.close()
+            await server.wait_closed()
+            task.cancel()
+
+    asyncio.run(_run())
+    verify = init_engine(
+        WSOutput(),
+        scripts_dir=str(SCRIPTS_DIR),
+        characters_dir=str(CHARACTERS_DIR),
+        saves_dir=str(tmp_path),
+    )
+    assert verify.save_manager.load(2)
+    assert verify.ctx.get_global_flag("reimu", "glimmer_used_frag_1") is True
+
+
+@pytest.mark.skipif(not LUPA_AVAILABLE, reason="lupa 不可用")
+def test_task030_story_alerts_no_time_cost_and_rest(tmp_path):
+    """TASK-030：剧情提示框与徽章、对话/剧情默认不耗时、主角【休息一会】按 13% 向上取整回血回体。"""
+    import asyncio
+    from websockets.asyncio.client import connect
+    from websockets.asyncio.server import serve
+    from engine.bootstrap import init_engine
+    from ws_gateway import WSOutput, handle_connection, _hub_payload
+
+    pre = init_engine(
+        WSOutput(),
+        scripts_dir=str(SCRIPTS_DIR),
+        characters_dir=str(CHARACTERS_DIR),
+        saves_dir=str(tmp_path),
+    )
+    pre.ctx.set_location("home")
+    pre.ctx.set_day(2)
+    pre.ctx.set_time_of_day("morning")
+    pre.ctx.set_character_relation("reimu", 400)
+    pre.ctx.set_global_flag("reimu", "story_01_done", True)
+    pre.ctx.set_global_flag("reimu", "story_02_done", True)
+    pre.ctx.set_character_relation("reimu", 750)
+    pre.ctx.set_player_stat("max_hp", 105)     # ceil(105 * 0.13) = ceil(13.65) = 14
+    pre.ctx.set_player_stat("hp", 50)
+    pre.ctx.set_player_stat("max_stamina", 100)  # ceil(100 * 0.13) = 13
+    pre.ctx.set_player_stat("stamina", 40)
+
+    # 在自宅时：顶部 story_alerts 应跨地点提示博丽神社的可触发中篇与日常剧情
+    home_hub = _hub_payload(pre)
+    assert home_hub["scene"]["can_rest"] is True
+    glimmer_alerts = [a for a in home_hub["story_alerts"] if a["event"] == "story:reimu_glimmer_01"]
+    assert len(glimmer_alerts) == 1
+    assert glimmer_alerts[0]["category"] == "arc_story"
+    assert glimmer_alerts[0]["arc_title"] == "神社的无名微光"
+    assert glimmer_alerts[0]["here"] is False
+    assert glimmer_alerts[0]["scene"] == "hakurei_shrine"
+    assert glimmer_alerts[0]["scene_name"] == "博丽神社"
+
+    # 前往博丽神社：角色卡带上最高优先级徽章，聊聊/主线/中篇均为 no_time_cost=True
+    pre.ctx.set_location("hakurei_shrine")
+    shrine_hub = _hub_payload(pre)
+    reimu_card = next(c for c in shrine_hub["characters"] if c["char_id"] == "reimu")
+    assert reimu_card["story_badge"] == "arc_story"
+    dlg_btn = next(b for b in shrine_hub["buttons"] if b["event"] == "dialogue:reimu")
+    glimmer_btn = next(b for b in shrine_hub["buttons"] if b["event"] == "story:reimu_glimmer_01")
+    assert dlg_btn["category"] == "dialogue"
+    assert dlg_btn["no_time_cost"] is True
+    assert glimmer_btn["category"] == "arc_story"
+    assert glimmer_btn["no_time_cost"] is True
+    # 未触发过 story_03（需要 1050），测一下自动推断主线分类在足够好感下的表现
+    pre.ctx.set_character_relation("reimu", 1100)
+    shrine_hub2 = _hub_payload(pre)
+    main_btn = next(b for b in shrine_hub2["buttons"] if b["event"] == "story:reimu_03")
+    assert main_btn["category"] == "main_story"
+    assert main_btn["no_time_cost"] is True
+    reimu_card2 = next(c for c in shrine_hub2["characters"] if c["char_id"] == "reimu")
+    assert reimu_card2["story_badge"] == "main_story"
+    assert pre.save_manager.save(1)
+
+    async def _run():
+        async def handler(ws):
+            await handle_connection(
+                ws, str(SCRIPTS_DIR), str(CHARACTERS_DIR), saves_dir=str(tmp_path),
+            )
+
+        server = await serve(handler, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        task = asyncio.create_task(server.serve_forever())
+
+        async def _recv_until(ws, target: str):
+            deadline = time.monotonic() + 8.0
+            while time.monotonic() < deadline:
+                raw = await asyncio.wait_for(ws.recv(), timeout=8.0)
+                msg = json.loads(raw)
+                if msg.get("type") == target:
+                    return msg
+            raise TimeoutError(target)
+
+        async def _drain_choice_bye(ws):
+            deadline = time.monotonic() + 8.0
+            while time.monotonic() < deadline:
+                raw = await asyncio.wait_for(ws.recv(), timeout=8.0)
+                msg = json.loads(raw)
+                if msg.get("type") == "ui.ask_choice":
+                    opts = msg["payload"]["options"]
+                    await ws.send(json.dumps({
+                        "type": "choice.made",
+                        "requestId": msg["requestId"],
+                        "payload": {"index": len(opts)},
+                    }))
+                elif msg.get("type") == "event.done":
+                    return msg["payload"]["event"]
+
+        try:
+            async with connect(f"ws://127.0.0.1:{port}") as ws:
+                await ws.send(json.dumps({"type": "game.load", "payload": {"slot_id": 1}}))
+                assert (await _recv_until(ws, "load.result"))["payload"]["ok"] is True
+
+                # 1. 触发「聊聊」不消耗时段（仍保持 morning）
+                await ws.send(json.dumps({"type": "game.emit_event", "payload": {"event": "dialogue:reimu"}}))
+                assert await _drain_choice_bye(ws) == "dialogue:reimu"
+
+                # 2. 【休息一会】：morning -> afternoon，hp +14 (ceil(105*0.13))，stamina +13
+                await ws.send(json.dumps({"type": "game.rest"}))
+                r1 = await _recv_until(ws, "rest.result")
+                assert r1["payload"]["ok"] is True
+                assert r1["payload"]["time_of_day"] == "afternoon"
+                assert r1["payload"]["hp_delta"] == 14
+                assert r1["payload"]["stamina_delta"] == 13
+
+                # 连续休息至 night，再休息被拒绝
+                await ws.send(json.dumps({"type": "game.rest"}))
+                assert (await _recv_until(ws, "rest.result"))["payload"]["time_of_day"] == "evening"
+                await ws.send(json.dumps({"type": "game.rest"}))
+                assert (await _recv_until(ws, "rest.result"))["payload"]["time_of_day"] == "night"
+                await ws.send(json.dumps({"type": "game.rest"}))
+                r_night = await _recv_until(ws, "rest.result")
+                assert r_night["payload"]["ok"] is False
+                assert "入夜" in r_night["payload"]["reason"]
+        finally:
+            server.close()
+            await server.wait_closed()
+            task.cancel()
+
+    asyncio.run(_run())

@@ -63,9 +63,41 @@ items:
     name: 博丽神社的御守
     price: 0
     gift_value: 0
+    giftable: false
     desc: 灵梦亲手系上结的护身符。线头还露在外面，她说这样才算数。
     category: key
     usable: false
+
+  # 灵梦线中篇《神社的无名微光》记忆碎片（TASK-028）
+  frag_cold_teacup:
+    name: 记忆碎片·凉透的茶杯
+    price: 0
+    gift_value: 0
+    giftable: false
+    desc: 柜子深处落灰的另一只茶杯中溢出的微光片段，可在背包中使用重温。
+    category: key
+    usable: true
+    use_event: custom:reimu_glimmer_frag_1
+
+  frag_after_banquet:
+    name: 记忆碎片·散场后的廊下
+    price: 0
+    gift_value: 0
+    giftable: false
+    desc: 宴会彩纸被扫起时顺风落下的温暖残响，可在背包中使用重温。
+    category: key
+    usable: true
+    use_event: custom:reimu_glimmer_frag_2
+
+  frag_warmth_of_glimmer:
+    name: 记忆碎片·微光的温度
+    price: 0
+    gift_value: 0
+    giftable: false
+    desc: 停在灵梦袖口边的克制暖意，揭示了微光的真实来源。使用可解锁第三幕心声。
+    category: key
+    usable: true
+    use_event: custom:reimu_glimmer_frag_3
 
   # ── 以下为分类示例，方便扩展时照着写 ──
   木刀:

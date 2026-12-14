@@ -559,6 +559,126 @@ class TestHubButtons:
         t.join(timeout=5)
         assert not t.is_alive()
 
+    @pytest.mark.skipif(not LUPA_AVAILABLE, reason="lupa 不可用")
+    def test_reimu_dialogue_daily_soft_cap(self, env):
+        """TASK-029：灵梦聊聊前 3 次全额加好感、第 4 次起 +1 且帮忙仍扣体力，告辞不耗次数、跨天重置。"""
+        bus, ctx, output = env["bus"], env["ctx"], env["output"]
+        sched = env["scheduler"]
+        ctx.set_location("hakurei_shrine")
+        ctx.set_day(2)
+        ctx.set_character_relation("reimu", 0)
+        ctx.set_player_stat("stamina", 100)
+
+        def run_dialogue(choice_index: int) -> list[str]:
+            start = len(output.messages)
+            t = threading.Thread(target=lambda: bus.emit("dialogue:reimu"), daemon=True)
+            t.start()
+            deadline = time.time() + 5
+            choice_msg = None
+            while time.time() < deadline:
+                for m in output.messages[start:]:
+                    if m["type"] == "ui.ask_choice":
+                        choice_msg = m
+                        break
+                if choice_msg is not None:
+                    break
+                time.sleep(0.02)
+            assert choice_msg is not None, "灵梦对话未弹出选项"
+            sched.resolve_wait(choice_msg["requestId"], choice_index=choice_index)
+            t.join(timeout=5)
+            assert not t.is_alive()
+            return [
+                m["payload"]["text"]
+                for m in output.messages[start:]
+                if m["type"] == "ui.text"
+            ]
+
+        # 选项：1=随便聊聊, 2=帮忙做事, 3=告辞
+        # 告辞：+0 好感且不占当日 3 次全额名额
+        run_dialogue(3)
+        assert ctx.get_character_relation("reimu") == 0
+
+        # 第 1~3 次有效交互：正常全额好感（+12 / +20 / +12 = 44）
+        texts_1 = run_dialogue(1)
+        assert ctx.get_character_relation("reimu") == 12
+        assert any("好感 +12" in t for t in texts_1)
+
+        texts_2 = run_dialogue(2)
+        assert ctx.get_character_relation("reimu") == 32
+        assert ctx.get_player_stat("stamina") == 95
+        assert any("好感 +20" in t for t in texts_2)
+
+        run_dialogue(1)
+        assert ctx.get_character_relation("reimu") == 44
+
+        # 第 4 次（帮忙做事）：好感仅 +1，但仍扣 5 点体力，并显示软上限提示
+        texts_4 = run_dialogue(2)
+        assert ctx.get_character_relation("reimu") == 45
+        assert ctx.get_player_stat("stamina") == 90
+        assert any("好感 +1" in t and "体力 -5" in t and "今日常规好感次数已满" in t for t in texts_4)
+
+        # 第 5 次（随便聊聊）：好感同样仅 +1
+        texts_5 = run_dialogue(1)
+        assert ctx.get_character_relation("reimu") == 46
+        assert any("好感 +1" in t and "今日常规好感次数已满" in t for t in texts_5)
+
+        # 跨天重置：第 3 天重新获得全额 +12
+        ctx.set_day(3)
+        texts_next = run_dialogue(1)
+        assert ctx.get_character_relation("reimu") == 58
+        assert any("好感 +12" in t for t in texts_next)
+
+    @pytest.mark.skipif(not LUPA_AVAILABLE, reason="lupa 不可用")
+    def test_marisa_dialogue_daily_soft_cap(self, env):
+        """TASK-029：魔理沙聊聊前 3 次全额、第 4 次起 +1，告辞不耗次数、跨天重置。"""
+        bus, ctx, output = env["bus"], env["ctx"], env["output"]
+        sched = env["scheduler"]
+        ctx.set_location("magic_forest")
+        ctx.set_day(2)
+        ctx.set_character_relation("marisa", 0)
+
+        def run_dialogue(choice_index: int) -> list[str]:
+            start = len(output.messages)
+            t = threading.Thread(target=lambda: bus.emit("dialogue:marisa"), daemon=True)
+            t.start()
+            deadline = time.time() + 5
+            choice_msg = None
+            while time.time() < deadline:
+                for m in output.messages[start:]:
+                    if m["type"] == "ui.ask_choice":
+                        choice_msg = m
+                        break
+                if choice_msg is not None:
+                    break
+                time.sleep(0.02)
+            assert choice_msg is not None, "魔理沙对话未弹出选项"
+            sched.resolve_wait(choice_msg["requestId"], choice_index=choice_index)
+            t.join(timeout=5)
+            assert not t.is_alive()
+            return [
+                m["payload"]["text"]
+                for m in output.messages[start:]
+                if m["type"] == "ui.text"
+            ]
+
+        # 选项（无灵梦/非同行在魔法森林）：1=聊聊魔法(+12), 2=翻看她的收藏(+18), 3=告辞(+0)
+        run_dialogue(3)
+        assert ctx.get_character_relation("marisa") == 0
+
+        run_dialogue(1)  # +12 -> 12
+        run_dialogue(2)  # +18 -> 30
+        run_dialogue(1)  # +12 -> 42
+        assert ctx.get_character_relation("marisa") == 42
+
+        texts_4 = run_dialogue(2)  # 第 4 次 -> +1
+        assert ctx.get_character_relation("marisa") == 43
+        assert any("好感 +1" in t and "今日常规好感次数已满" in t for t in texts_4)
+
+        ctx.set_day(3)
+        texts_next = run_dialogue(2)  # 跨天恢复 -> +18
+        assert ctx.get_character_relation("marisa") == 61
+        assert any("好感 +18" in t for t in texts_next)
+
 
 class TestEndToEnd:
     @pytest.mark.skipif(not LUPA_AVAILABLE, reason="lupa 不可用")

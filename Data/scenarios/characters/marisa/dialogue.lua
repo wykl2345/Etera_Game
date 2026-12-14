@@ -294,6 +294,18 @@ local function display(entry)
     end
 end
 
+local DAILY_FULL_CHAT_LIMIT = 3
+
+local function calc_daily_chat_gain(base_gain)
+    local day_key = "daily_chat_count_" .. tostring(world.get_day())
+    local used = data.get_flag("marisa", day_key, 0)
+    data.set_flag("marisa", day_key, used + 1)
+    if used < DAILY_FULL_CHAT_LIMIT then
+        return base_gain, false
+    end
+    return 1, true
+end
+
 return {
     on_event = "dialogue:marisa",
 
@@ -318,7 +330,9 @@ return {
         char = "marisa",
         label = "聊聊",
         order = 10,
-        daily_limit = 3,
+        daily_limit = 0,
+        category = "dialogue",
+        no_time_cost = true,
     },
 
     execute = function()
@@ -359,8 +373,9 @@ return {
 
         if action == "chat" then
             display(choose(GENERAL_CHAT, "last_general_chat"))
-            data.modify_relation("marisa", 12)
-            ui.text("（好感 +12）", "gray")
+            local gain, capped = calc_daily_chat_gain(12)
+            data.modify_relation("marisa", gain)
+            ui.text(capped and "（好感 +1　今日常规好感次数已满）" or "（好感 +12）", "gray")
         elseif action == "ctx" then
             local pool = {}
             for _, item in ipairs(SCENE_CHAT[loc] or SCENE_CHAT.magic_forest) do
@@ -373,12 +388,14 @@ return {
             end
             local key = "last_ctx_chat_" .. loc .. (reimu_here and "_r" or "")
             display(choose(pool, key))
-            data.modify_relation("marisa", 14)
-            ui.text("（好感 +14）", "gray")
+            local gain, capped = calc_daily_chat_gain(14)
+            data.modify_relation("marisa", gain)
+            ui.text(capped and "（好感 +1　今日常规好感次数已满）" or "（好感 +14）", "gray")
         elseif action == "collect" then
             display(choose(COLLECT_CHAT, "last_collect_chat"))
-            data.modify_relation("marisa", 18)
-            ui.text("（好感 +18）", "gray")
+            local gain, capped = calc_daily_chat_gain(18)
+            data.modify_relation("marisa", gain)
+            ui.text(capped and "（好感 +1　今日常规好感次数已满）" or "（好感 +18）", "gray")
         else
             display(choose(BYE_CHAT, "last_bye_chat"))
         end

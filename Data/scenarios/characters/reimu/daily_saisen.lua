@@ -10,6 +10,7 @@ return {
         char = "reimu",
         label = "擦赛钱箱",
         order = 40,
+        category = "daily_story",
         require_relation = 450,
         require_flag = "reimu.story_01_done",
         hide_flag = "reimu.saisen_done",

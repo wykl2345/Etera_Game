@@ -1,0 +1,172 @@
+schema_version: 1
+id: TASK-030
+title: 剧情与对话入口独立、统一RGB语义提示框、不耗时边界与主角休息行动
+type: feature
+risk: normal
+priority: high
+status: ACCEPTANCE
+spec_revision: 1
+spec_ref: null
+objective: 将角色日常「聊聊」与主线/中长篇/一次性日常剧情在 Hub 彻底分层展示；剥离《神社的无名微光》在灵梦对话中的缓冲日差分与碎片掉落为独立中篇节点；建立 12 色统一 RGB 语义色彩体系、Hub 顶部跨地点剧情提示框与角色卡徽章；确立「聊聊/剧情默认不消耗时段」边界，并在主角栏新增全地点通用【休息一会】（跳过当前时段，向上取整恢复 13% 最大生命与体力）。
+non_goals:
+- 不修改 story_01~04 主线突破事件文件本身（通过引擎按事件名自动识别 main_story 与默认 no_time_cost=true）
+- 不修改打零工（daily_limit=2）与森林采集（daily_limit=3）的次数及耗时规则
+dependencies:
+- TASK-028
+- TASK-029
+required_skills:
+- project-development-workflow
+- etera-story-writer
+context_refs:
+- protocol/ws_schema.json
+- backend/engine/scenes.py
+- backend/engine/loader.py
+- backend/ws_gateway.py
+- Data/scenarios/characters/reimu/dialogue.lua
+- Data/scenarios/characters/reimu/glimmer_01_setup.lua
+- frontend/src/components/HubScreen.vue
+- frontend/src/stores/game.ts
+- frontend/src/style.css
+scope:
+  allowed_paths:
+  - protocol/ws_schema.json
+  - backend/engine/scenes.py
+  - backend/engine/loader.py
+  - backend/ws_gateway.py
+  - tools/check_data.py
+  - Data/scenarios/characters/reimu/dialogue.lua
+  - Data/scenarios/characters/marisa/dialogue.lua
+  - Data/scenarios/characters/reimu/glimmer_*.lua
+  - Data/scenarios/characters/reimu/daily_*.lua
+  - frontend/src/style.css
+  - frontend/src/utils/themeColors.ts
+  - frontend/src/stores/game.ts
+  - frontend/src/stores/game.test.ts
+  - frontend/src/components/HubScreen.vue
+  - backend/tests/test_ws_gateway.py
+  - backend/tests/test_script_runner.py
+  - backend/tests/test_companion.py
+  protected_paths:
+  - DSL.txt
+  - CONTEXT.md
+  - AGENTS.md
+  - docs/灵梦线剧本创作包.md
+  - Data/scenarios/characters/reimu/story_*.lua
+  allowed_actions:
+  - edit
+  - test
+  constraints:
+  - git commit / push / merge 须用户单独授权
+acceptance:
+- id: AC-01
+  criterion: Hub 将剧情（主线/中篇/日常）与日常聊聊/动作分组展示，顶部提示框与角色卡均显示统一 RGB 语义标签并支持跨地点定位；《神社的无名微光》3 枚碎片独立为中篇节点且不再耦合进灵梦「聊聊」。
+  method: python tools/verify.py --profile all
+- id: AC-02
+  criterion: 「聊聊」与剧情事件默认不消耗时段；主角栏【休息一会】按当前地点的 can_rest 与昼夜校验，推进 1 时段并向上取整恢复 13% 最大生命与体力；WS 契约与全量 7 项门禁全绿。
+  method: python tools/verify.py --profile all
+verification:
+  commands:
+  - python tools/verify.py --profile all --emit-evidence TASK-030
+  independent_review_required: false
+  human_acceptance_required: true
+approval:
+  granted: true
+  by: user
+  at: '2026-12-14T20:41:06+08:00'
+  source: 'user chat approval (2026-12-14T20:41:06+08:00: 批准剧情与对话独立、统一RGB色板与提示框、对话及剧情默认不耗时、主角休息一会与协议更新)'
+  spec_revision: 1
+  scope_snapshot:
+    allowed_paths:
+    - protocol/ws_schema.json
+    - backend/engine/scenes.py
+    - backend/engine/loader.py
+    - backend/ws_gateway.py
+    - tools/check_data.py
+    - Data/scenarios/characters/reimu/dialogue.lua
+    - Data/scenarios/characters/marisa/dialogue.lua
+    - Data/scenarios/characters/reimu/glimmer_*.lua
+    - Data/scenarios/characters/reimu/daily_*.lua
+    - frontend/src/style.css
+    - frontend/src/utils/themeColors.ts
+    - frontend/src/stores/game.ts
+    - frontend/src/stores/game.test.ts
+    - frontend/src/components/HubScreen.vue
+    - backend/tests/test_ws_gateway.py
+    - backend/tests/test_script_runner.py
+    - backend/tests/test_companion.py
+    allowed_actions:
+    - edit
+    - test
+publication:
+  by: user
+  at: '2026-12-14T20:41:06+08:00'
+execution:
+  owner: antigravity-agent
+  started_at: '2026-12-14T20:43:00+08:00'
+  base_commit: c861ac9
+  branch: main
+  workspace: /home/eterk/projects/EE1
+  checkpoint: awaiting_human_acceptance
+  blocker: null
+result:
+  summary: 将角色日常「聊聊」与主线/中长篇/一次性日常剧情在 Hub 彻底分层展示；剥离《神社的无名微光》在灵梦对话中的缓冲日差分与 3 枚碎片掉落为独立中篇节点（glimmer_pickup_1/2/3）；建立 12 色统一 RGB 语义色彩体系、Hub 顶部跨地点剧情提示框与角色卡徽章；确立「聊聊/剧情默认不消耗时段」边界，并在主角栏新增全地点通用【休息一会】（跳过当前时段，向上取整恢复 13% 最大生命与体力）及 WS 契约（game.rest / rest.result）。
+  changed_paths:
+  - protocol/ws_schema.json
+  - backend/engine/scenes.py
+  - backend/engine/loader.py
+  - backend/ws_gateway.py
+  - tools/check_data.py
+  - Data/scenarios/characters/reimu/dialogue.lua
+  - Data/scenarios/characters/marisa/dialogue.lua
+  - Data/scenarios/characters/reimu/glimmer_01_setup.lua
+  - Data/scenarios/characters/reimu/glimmer_02_echo1.lua
+  - Data/scenarios/characters/reimu/glimmer_03_conflict.lua
+  - Data/scenarios/characters/reimu/glimmer_04_stay.lua
+  - Data/scenarios/characters/reimu/glimmer_04_retreat.lua
+  - Data/scenarios/characters/reimu/glimmer_05_ending.lua
+  - Data/scenarios/characters/reimu/glimmer_pickup_1.lua
+  - Data/scenarios/characters/reimu/glimmer_pickup_2.lua
+  - Data/scenarios/characters/reimu/glimmer_pickup_3.lua
+  - Data/scenarios/characters/reimu/daily_tea.lua
+  - Data/scenarios/characters/reimu/daily_leaves.lua
+  - Data/scenarios/characters/reimu/daily_saisen.lua
+  - Data/scenarios/characters/reimu/daily_past.lua
+  - Data/scenarios/characters/reimu/daily_sick.lua
+  - frontend/src/style.css
+  - frontend/src/utils/themeColors.ts
+  - frontend/src/stores/game.ts
+  - frontend/src/stores/game.test.ts
+  - frontend/src/components/HubScreen.vue
+  - backend/tests/test_ws_gateway.py
+  - backend/tests/test_companion.py
+  commit: null
+  diff_ref: working-tree
+  evidence_ref: docs/workflow/evidence/TASK-030.yaml
+  known_issues: []
+review:
+  by: antigravity-agent
+  independence: SELF_REVIEW
+  verdict: PASS
+  revision: 1
+  evidence_ref: docs/workflow/evidence/TASK-030.yaml
+closure:
+  accepted_by: null
+  accepted_at: null
+  accepted_revision: null
+  accepted_artifact: null
+  waivers: []
+  delivered_ref: null
+  closed_at: null
+history:
+- from: DRAFT
+  to: RUNNING
+  by: antigravity-agent
+  at: '2026-12-14T20:43:00+08:00'
+  reason: 按用户授权立项并启动 TASK-030
+  evidence_ref: null
+- from: RUNNING
+  to: ACCEPTANCE
+  by: antigravity-agent
+  at: '2026-12-14T20:49:00+08:00'
+  reason: 剧情与对话分层、统一 RGB 提示体系、默认不耗时边界与主角休息行动实施完成，提交用户验收
+  evidence_ref: docs/workflow/evidence/TASK-030.yaml

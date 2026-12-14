@@ -8,8 +8,17 @@ import { wsClient } from '../ws/client'
 import { initAudioHandlers, playMusic, playSfx } from '../audio'
 import { type BaseMode, type UiMode } from './uiMode'
 import { useSettingsStore } from './settings'
+import { STORY_CATEGORY_SET } from '../utils/themeColors'
 
 export type { UiMode } from './uiMode'
+
+const TIME_LABELS: Record<string, string> = {
+  morning: '清晨',
+  afternoon: '午后',
+  evening: '黄昏',
+  night: '夜晚',
+  dawn: '黎明',
+}
 
 /**
  * 开发用端口覆盖：?wsPort=8767&assetPort=8768
@@ -190,6 +199,8 @@ export interface HubCharacter {
   companion: boolean
   /** null = 可以邀请同行；字符串 = 不能邀请的原因（按钮置灰提示） */
   invite_reason: string | null
+  /** 角色卡上的最高优先级可触发剧情类别（main_story / arc_story / daily_story） */
+  story_badge?: string | null
 }
 
 /** Hub 行动按钮（由剧本注册：char/label/event/order + 可用性） */
@@ -214,6 +225,28 @@ export interface HubButton {
   date_scene?: string
   /** 约会按钮：她是否就在你身边（前端加「同行」标记） */
   with_companion?: boolean
+  /** Hub 语义类别（用于颜色体系与剧情/日常分组） */
+  category?: string
+  /** 所属中长篇名称（如果有） */
+  arc_title?: string
+  /** 是否跳过时段消耗 */
+  no_time_cost?: boolean
+}
+
+/** Hub 顶部统一事件提示框条目（含本场景与跨场景可触发剧情） */
+export interface HubStoryAlert {
+  event: string
+  label: string
+  category: string
+  arc_title?: string
+  char: string
+  char_name: string
+  scene: string
+  scene_name: string
+  here: boolean
+  available: boolean
+  reason: string | null
+  order: number
 }
 
 /** 本地点可发起的约会（主角行动栏的「约会」高亮按钮） */
@@ -271,6 +304,8 @@ export interface HubScene {
   region_name: string
   desc: string
   can_sleep: boolean
+  /** 是否允许在该地点【休息一会】（默认 true） */
+  can_rest?: boolean
   /** 当前地点的背景 id（后端按 scenes.yaml 的 background 解析） */
   background: string | null
   /** 本地点的商店（没有则为 null） */
@@ -290,8 +325,12 @@ export interface InventoryItem {
   /** 分类：item / equip / skill / key */
   category: string
   category_label: string
+  /** 是否可作为礼物送出（重要纪念物为 false） */
+  giftable?: boolean
   /** 是否可使用 */
   usable: boolean
+  /** 使用时触发的剧本事件名 */
+  use_event?: string
 }
 
 /** 商店商品 */
@@ -427,6 +466,8 @@ interface GameState {
   companions: CompanionInfo[]
   /** 本地点可发起的约会（主角行动栏高亮显示） */
   hubDates: HubDate[]
+  /** Hub 顶部统一剧情提示框（含其他地点的可触发主线/中篇/日常剧情） */
+  hubStoryAlerts: HubStoryAlert[]
   /** 「与她同寝」可用性 */
   sleepTogether: SleepTogetherState | null
   /** 同行者打招呼气泡（点击头像后后端随机给一句） */
@@ -482,6 +523,7 @@ export const useGameStore = defineStore('game', {
     companion: null,
     companions: [],
     hubDates: [],
+    hubStoryAlerts: [],
     sleepTogether: null,
     companionBubble: null,
   }),
@@ -503,6 +545,30 @@ export const useGameStore = defineStore('game', {
       if (!state.hubSelectedChar) return []
       return state.hubButtons
         .filter((b) => b.char === state.hubSelectedChar && !b.date_scene)
+        .sort((a, b) => a.order - b.order)
+    },
+
+    /** 选中角色的剧情入口（主线 / 中长篇 / 一次性日常剧情） */
+    hubCharStoryButtons(state): HubButton[] {
+      if (!state.hubSelectedChar) return []
+      return state.hubButtons
+        .filter(
+          (b) => b.char === state.hubSelectedChar
+            && !b.date_scene
+            && STORY_CATEGORY_SET.has(b.category ?? ''),
+        )
+        .sort((a, b) => a.order - b.order)
+    },
+
+    /** 选中角色的日常互动入口（聊聊 / 修行等） */
+    hubCharRoutineButtons(state): HubButton[] {
+      if (!state.hubSelectedChar) return []
+      return state.hubButtons
+        .filter(
+          (b) => b.char === state.hubSelectedChar
+            && !b.date_scene
+            && !STORY_CATEGORY_SET.has(b.category ?? ''),
+        )
         .sort((a, b) => a.order - b.order)
     },
 
@@ -911,6 +977,25 @@ export const useGameStore = defineStore('game', {
         }
       })
 
+      // 休息结果（跳过当前时段，向上取整恢复 13% 最大生命与体力）
+      wsClient.on('rest.result', (m) => {
+        const p = (m.payload ?? {}) as {
+          ok?: boolean
+          time_of_day?: string
+          hp_delta?: number
+          stamina_delta?: number
+          reason?: string | null
+        }
+        if (p.ok) {
+          const tod = TIME_LABELS[p.time_of_day ?? ''] ?? (p.time_of_day ?? '')
+          const hp = p.hp_delta ?? 0
+          const st = p.stamina_delta ?? 0
+          this.showToast(`休息了一会儿（已到${tod}）：生命 +${hp}，体力 +${st}`)
+        } else {
+          this.showToast(p.reason ?? '现在没法休息')
+        }
+      })
+
       // 推进一天的结果
       wsClient.on('day.result', (m) => {
         const p = (m.payload ?? {}) as { ok?: boolean; reason?: string | null }
@@ -991,6 +1076,7 @@ export const useGameStore = defineStore('game', {
           buttons?: HubButton[]
           scene_actions?: HubButton[]
           dates?: HubDate[]
+          story_alerts?: HubStoryAlert[]
           companion?: CompanionInfo | null
           companions?: CompanionInfo[]
           sleep_together?: SleepTogetherState | null
@@ -1000,6 +1086,7 @@ export const useGameStore = defineStore('game', {
         this.hubButtons = p.buttons ?? []
         this.hubSceneActions = p.scene_actions ?? []
         this.hubDates = p.dates ?? []
+        this.hubStoryAlerts = p.story_alerts ?? []
         this.companions = Array.isArray(p.companions)
           ? p.companions
           : (p.companion ? [p.companion] : [])
@@ -1061,9 +1148,25 @@ export const useGameStore = defineStore('game', {
       // 使用物品结果
       wsClient.on('use.result', (m) => {
         const p = (m.payload ?? {}) as {
-          ok?: boolean; name?: string; changes?: string; reason?: string
+          ok?: boolean; name?: string; changes?: string; reason?: string; event?: string
         }
         if (p.ok) {
+          if (p.event) {
+            this.panel = null
+            this.detailChar = null
+            this.giftChar = null
+            this.textFlow = []
+            this.resetPresentation()
+            this.choice = null
+            this.input = null
+            this.characters.clear()
+            this.eventFinished = false
+            this.autoAdvance = true
+            this.resetMode('game', 'ws', 'use-item-event')
+            this.pendingEvent = { name: p.event, epoch: this.uiEpoch }
+            this.refreshInventory()
+            return
+          }
           this.showToast(`用了 ${p.name}：${p.changes}`)
           this.refreshInventory()
         } else {
@@ -1572,6 +1675,19 @@ export const useGameStore = defineStore('game', {
       wsClient.send({ type: 'game.move', payload: { scene: sceneId } })
     },
 
+    /** 休息一会：跳过当前时段，按最大值 13% 向上取整恢复生命与体力 */
+    doRest(): void {
+      if (this.hubScene?.can_rest === false) {
+        this.showToast('这里不适合休息')
+        return
+      }
+      if (this.status?.time_of_day === 'night') {
+        this.showToast('已入夜，请睡觉进入明天')
+        return
+      }
+      wsClient.send({ type: 'game.rest' })
+    },
+
     /** 睡觉：恢复体力并推进一天（仅当前场景允许时可用） */
     doSleep(): void {
       if (!this.hubScene?.can_sleep) {
@@ -1634,6 +1750,36 @@ export const useGameStore = defineStore('game', {
       this.characters.clear()
       this.pendingEvent = { name: btn.event, epoch: this.uiEpoch }
       wsClient.send({ type: 'game.emit_event', payload: { event: btn.event } })
+    },
+
+    /** 点击 Hub 顶部统一事件提示框条目 */
+    triggerStoryAlert(alert: HubStoryAlert): void {
+      if (!alert.here) {
+        this.showToast(`请先前往「${alert.scene_name}」触发`)
+        return
+      }
+      if (!alert.available) {
+        this.showToast(alert.reason ?? '该剧情当前不可用')
+        return
+      }
+      const btn = this.hubButtons.find((b) => b.event === alert.event)
+        ?? this.hubSceneActions.find((b) => b.event === alert.event)
+      if (btn) {
+        this.chooseHubButton(btn)
+        return
+      }
+      playSfx('click', 0.55)
+      this.autoAdvance = true
+      this.eventFinished = false
+      this.resetMode('game', 'user', 'story-alert')
+      this.textFlow = []
+      this.resetPresentation()
+      this.choice = null
+      this.input = null
+      this.cgImage = null
+      this.characters.clear()
+      this.pendingEvent = { name: alert.event, epoch: this.uiEpoch }
+      wsClient.send({ type: 'game.emit_event', payload: { event: alert.event } })
     },
 
     /** ── 同行者（ADR-0013）────────────────────────────── */

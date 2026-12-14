@@ -10,6 +10,7 @@ return {
         char = "reimu",
         label = "陪她扫落叶",
         order = 41,
+        category = "daily_story",
         require_relation = 550,
         require_flag = "reimu.story_01_done",
         hide_flag = "reimu.leaves_done",

@@ -916,4 +916,89 @@ describe('音频播放回归（clearHandlers 不清空音频 / 实时音量 / �
       payload: { max_morning_events: 3 },
     })
   })
+
+  it('use.result 含 event 时关闭面板并切入叙事页等待事件收尾（TASK-027）', () => {
+    const s = useGameStore()
+    s.bindHandlers()
+    s.uiMode = 'hub'
+    s.panel = 'inventory'
+
+    dispatch({
+      type: 'use.result',
+      payload: {
+        ok: true,
+        item: 'frag_cold_teacup',
+        name: '记忆碎片·凉透的茶杯',
+        changes: '展开记忆片段',
+        event: 'custom:reimu_glimmer_frag_1',
+      },
+    })
+
+    expect(s.panel).toBeNull()
+    expect(s.uiMode).toBe('game')
+    expect(s.pendingEvent?.name).toBe('custom:reimu_glimmer_frag_1')
+  })
+
+  it('hub.buttons 区分剧情与日常按钮并处理剧情提示框与休息一会（TASK-030）', () => {
+    const s = useGameStore()
+    s.bindHandlers()
+    s.uiMode = 'hub'
+    s.status = {
+      day: 2,
+      time_of_day: 'morning',
+      location: 'hakurei_shrine',
+      player: { hp: 50, max_hp: 100, mp: 50, max_mp: 50, stamina: 40, max_stamina: 100, money: 100, level: 1 },
+      characters: {},
+    }
+
+    dispatch({
+      type: 'hub.buttons',
+      payload: {
+        scene: { id: 'hakurei_shrine', name: '博丽神社', region_name: '博丽神社', desc: '', can_sleep: false, can_rest: true, background: 'shrine', shop: null, adjacent: [] },
+        characters: [{ char_id: 'reimu', name: '博丽灵梦', relation: 750, location: 'hakurei_shrine', companion: false, invite_reason: null, story_badge: 'arc_story' }],
+        buttons: [
+          hubButton({ event: 'dialogue:reimu', label: '聊聊', order: 10, category: 'dialogue', no_time_cost: true }),
+          hubButton({ event: 'story:reimu_glimmer_01', label: '异样的微光', order: 44, category: 'arc_story', arc_title: '神社的无名微光', no_time_cost: true }),
+        ],
+        story_alerts: [
+          {
+            event: 'story:reimu_glimmer_01',
+            label: '异样的微光',
+            category: 'arc_story',
+            arc_title: '神社的无名微光',
+            char: 'reimu',
+            char_name: '博丽灵梦',
+            scene: 'hakurei_shrine',
+            scene_name: '博丽神社',
+            here: true,
+            available: true,
+            reason: null,
+            order: 44,
+          },
+        ],
+        scene_actions: [],
+        dates: [],
+      },
+    })
+
+    s.selectHubChar('reimu')
+    expect(s.hubCharStoryButtons.map((b) => b.event)).toEqual(['story:reimu_glimmer_01'])
+    expect(s.hubCharRoutineButtons.map((b) => b.event)).toEqual(['dialogue:reimu'])
+    expect(s.hubStoryAlerts).toHaveLength(1)
+
+    s.doRest()
+    expect(wsClient.send).toHaveBeenCalledWith({ type: 'game.rest' })
+
+    dispatch({
+      type: 'rest.result',
+      payload: { ok: true, time_of_day: 'afternoon', hp_delta: 13, stamina_delta: 13 },
+    })
+    expect(s.toast).toContain('午后')
+    expect(s.toast).toContain('生命 +13')
+
+    // 夜晚休息在前端直接拦截
+    s.status!.time_of_day = 'night'
+    s.doRest()
+    expect(s.toast).toContain('已入夜')
+  })
 })

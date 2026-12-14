@@ -10,6 +10,7 @@ return {
         char = "reimu",
         label = "一起喝茶",
         order = 39,
+        category = "daily_story",
         require_relation = 380,
         require_flag = "reimu.story_01_done",
         hide_flag = "reimu.tea_done",

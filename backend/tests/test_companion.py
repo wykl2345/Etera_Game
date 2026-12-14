@@ -1072,3 +1072,157 @@ class TestSceneActionsAndContextualDialogue:
         assert verify_bundle.save_manager.load(2)
         assert verify_bundle.ctx.get_global_flag("pref", "preferred_char", "") == "marisa"
         assert verify_bundle.ctx.get_global_flag("pref", "weight_marisa", 0) == 100
+
+    @pytest.mark.skipif(not LUPA_AVAILABLE, reason="lupa 不可用")
+    def test_reimu_glimmer_arc_and_task012_timers_end_to_end(self, tmp_path):
+        """TASK-028 + TASK-012：完整跑通《神社的无名微光》五幕、after_events 余波、after_days 存读档持久化与碎片隐藏选项。"""
+        import asyncio
+        from websockets.asyncio.client import connect
+        from websockets.asyncio.server import serve
+        from ws_gateway import handle_connection
+
+        pre, _ = _bundle(tmp_path)
+        pre.ctx.set_location("hakurei_shrine")
+        pre.ctx.set_day(2)
+        pre.ctx.set_time_of_day("night")
+        pre.ctx.set_character_relation("reimu", 950)
+        pre.ctx.set_global_flag("reimu", "story_01_done", True)
+        pre.ctx.set_global_flag("reimu", "story_02_done", True)
+        pre.ctx.set_global_flag("reimu", "story_03_done", True)
+        pre.ctx.set_global_flag("daily", "morning_done", 2)
+        pre.ctx.set_global_flag("coffee_mod", "met_at_cafe", True)
+        pre.ctx.set_global_flag("mushroom_test", "triggered", True)
+        pre.ctx.set_global_flag("demo", "minigame_done", True)
+        pre.ctx.add_item("frag_warmth_of_glimmer", 1)
+        assert pre.save_manager.save(1)
+
+        async def _run():
+            async def handler(ws):
+                await handle_connection(
+                    ws, str(SCRIPTS_DIR), str(CHARACTERS_DIR), saves_dir=str(tmp_path),
+                )
+
+            server = await serve(handler, "127.0.0.1", 0)
+            port = server.sockets[0].getsockname()[1]
+            task = asyncio.create_task(server.serve_forever())
+
+            async def drain_until_done(ws, pick_map=None, seen_texts=None):
+                deadline = time.monotonic() + 8.0
+                while time.monotonic() < deadline:
+                    raw = await asyncio.wait_for(ws.recv(), timeout=8.0)
+                    msg = json.loads(raw)
+                    mt = msg.get("type")
+                    pl = msg.get("payload") or {}
+                    if mt == "ui.text" and seen_texts is not None:
+                        seen_texts.append(pl.get("text", ""))
+                    elif mt == "ui.ask_choice":
+                        opts = pl.get("options") or []
+                        idx = 1
+                        if pick_map is not None:
+                            for k, v in pick_map.items():
+                                if k in opts:
+                                    idx = v
+                                    break
+                        await ws.send(json.dumps({
+                            "type": "choice.made",
+                            "requestId": msg["requestId"],
+                            "payload": {"index": idx},
+                        }))
+                    elif mt == "event.done":
+                        return pl.get("event")
+
+            async def recv_type(ws, target):
+                deadline = time.monotonic() + 8.0
+                while time.monotonic() < deadline:
+                    raw = await asyncio.wait_for(ws.recv(), timeout=8.0)
+                    msg = json.loads(raw)
+                    if msg.get("type") == target:
+                        return msg
+                raise TimeoutError(target)
+
+            try:
+                async with connect(f"ws://127.0.0.1:{port}") as ws:
+                    await ws.send(json.dumps({"type": "game.load", "payload": {"slot_id": 1}}))
+                    assert (await recv_type(ws, "load.result"))["payload"]["ok"] is True
+
+                    # 1. 第一幕（启动 12d timer_arc + 2d timer_echo + 2次行动后 after_events 余波）
+                    await ws.send(json.dumps({"type": "game.emit_event", "payload": {"event": "story:reimu_glimmer_01"}}))
+                    assert await drain_until_done(ws, {"帮她烧水扫院子": 1}) == "story:reimu_glimmer_01"
+
+                    # 1.5 独立碎片①在 Hub 作为 arc_story 入口亮起，领取后自动隐藏（TASK-030）
+                    await ws.send(json.dumps({"type": "game.hub"}))
+                    hub1 = await recv_type(ws, "hub.buttons")
+                    assert "story:reimu_glimmer_pickup_1" in [b["event"] for b in hub1["payload"]["buttons"]]
+                    await ws.send(json.dumps({"type": "game.emit_event", "payload": {"event": "story:reimu_glimmer_pickup_1"}}))
+                    assert await drain_until_done(ws) == "story:reimu_glimmer_pickup_1"
+
+                    # 2. 执行 2 次主动事件 → 第 2 次结束自动触发 after_events 余波（TASK-012）
+                    ripple_texts = []
+                    for _ in range(2):
+                        await ws.send(json.dumps({"type": "game.emit_event", "payload": {"event": "dialogue:reimu"}}))
+                        await drain_until_done(ws, {"随便聊聊": 1}, seen_texts=ripple_texts)
+                    assert any("微光" in t for t in ripple_texts)
+
+                    # 3. 存读档后跨越 2 天 → after_days 持久化定时器解锁 node_2_echo1（TASK-012）
+                    await ws.send(json.dumps({"type": "game.save", "payload": {"slot_id": 2}}))
+                    assert (await recv_type(ws, "save.result"))["payload"]["ok"] is True
+                    await ws.send(json.dumps({"type": "game.load", "payload": {"slot_id": 2}}))
+                    assert (await recv_type(ws, "load.result"))["payload"]["ok"] is True
+
+                    for _ in range(2):
+                        await ws.send(json.dumps({"type": "game.day_advance"}))
+                        await drain_until_done(ws)
+
+                    await ws.send(json.dumps({"type": "game.hub"}))
+                    hub2 = await recv_type(ws, "hub.buttons")
+                    assert "story:reimu_glimmer_02" in [b["event"] for b in hub2["payload"]["buttons"]]
+
+                    await ws.send(json.dumps({"type": "game.emit_event", "payload": {"event": "story:reimu_glimmer_02"}}))
+                    assert await drain_until_done(ws) == "story:reimu_glimmer_02"
+
+                    # 3.5 独立碎片②解锁并领取
+                    await ws.send(json.dumps({"type": "game.emit_event", "payload": {"event": "story:reimu_glimmer_pickup_2"}}))
+                    assert await drain_until_done(ws) == "story:reimu_glimmer_pickup_2"
+
+                    # 4. 推 3 天解锁第二幕 → 选「留下陪她一起扛」
+                    for _ in range(3):
+                        await ws.send(json.dumps({"type": "game.day_advance"}))
+                        await drain_until_done(ws)
+                    await ws.send(json.dumps({"type": "game.emit_event", "payload": {"event": "story:reimu_glimmer_03"}}))
+                    assert await drain_until_done(ws, {"留下陪她一起扛": 1}) == "story:reimu_glimmer_03"
+
+                    # 4.5 独立碎片③解锁并领取
+                    await ws.send(json.dumps({"type": "game.emit_event", "payload": {"event": "story:reimu_glimmer_pickup_3"}}))
+                    assert await drain_until_done(ws) == "story:reimu_glimmer_pickup_3"
+
+                    # 5. 使用记忆碎片③，推 2 天进入第三幕并验证第 3 项隐藏选项「陪微光也陪你喝茶」
+                    await ws.send(json.dumps({"type": "game.use_item", "payload": {"item": "frag_warmth_of_glimmer"}}))
+                    assert await drain_until_done(ws) == "custom:reimu_glimmer_frag_3"
+                    for _ in range(2):
+                        await ws.send(json.dumps({"type": "game.day_advance"}))
+                        await drain_until_done(ws)
+
+                    await ws.send(json.dumps({"type": "game.emit_event", "payload": {"event": "story:reimu_glimmer_04_stay"}}))
+                    assert await drain_until_done(ws, {"陪微光也陪你喝茶": 3}) == "story:reimu_glimmer_04_stay"
+
+                    # 6. 推到 Day 14 到期 → 解锁并通关完美结局，清理过程旗标
+                    for _ in range(6):
+                        await ws.send(json.dumps({"type": "game.day_advance"}))
+                        await drain_until_done(ws)
+                    await ws.send(json.dumps({"type": "game.emit_event", "payload": {"event": "story:reimu_glimmer_05"}}))
+                    assert await drain_until_done(ws) == "story:reimu_glimmer_05"
+
+                    await ws.send(json.dumps({"type": "game.save", "payload": {"slot_id": 3}}))
+                    assert (await recv_type(ws, "save.result"))["payload"]["ok"] is True
+            finally:
+                server.close()
+                await server.wait_closed()
+                task.cancel()
+
+        asyncio.run(_run())
+        ver, _ = _bundle(tmp_path)
+        assert ver.save_manager.load(3)
+        assert ver.ctx.get_global_flag("reimu", "glimmer_ending") == "perfect"
+        assert ver.ctx.get_global_flag("reimu", "glimmer_love_daily_unlocked") is True
+        assert ver.ctx.get_global_flag("reimu", "glimmer_done") is True
+        assert ver.ctx.get_global_flag("reimu", "glimmer_active") is False

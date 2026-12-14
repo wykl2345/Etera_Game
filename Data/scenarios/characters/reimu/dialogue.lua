@@ -1131,6 +1131,26 @@ end
 
 local shown_marisa = false
 
+-- 《神社的无名微光》完美结局解锁后的恋爱期茶话（TASK-028）
+local GLIMMER_LOVE_TOPICS = {
+    {
+        title = "两只并排的茶杯",
+        lines = {
+            { "N", "木盘上摆着两只温热的粗陶茶杯，另一只再没有落灰。" },
+            { "R", "顺手一起洗的。……今天这壶泡得刚好，趁热喝。" },
+            { "N", "她把茶叶罐往你这边推了半寸。" },
+        },
+    },
+    {
+        title = "不再冷清的黄昏",
+        lines = {
+            { "N", "夕阳斜照在走廊上，院子里的落叶刚扫成一堆。" },
+            { "R", "以前天一暗，这院子大得叫人发慌。" },
+            { "R", "……现在倒觉得，留着灯等人上山也不算坏。" },
+        },
+    },
+}
+
 local function display(entry)
     if entry == nil then return end
     for _, line in ipairs(entry.lines) do
@@ -1149,6 +1169,18 @@ local function display(entry)
             ui.show_character("reimu", line[2], shown_marisa and "right" or "center")
         end
     end
+end
+
+local DAILY_FULL_CHAT_LIMIT = 3
+
+local function calc_daily_chat_gain(base_gain)
+    local day_key = "daily_chat_count_" .. tostring(world.get_day())
+    local used = data.get_flag("reimu", day_key, 0)
+    data.set_flag("reimu", day_key, used + 1)
+    if used < DAILY_FULL_CHAT_LIMIT then
+        return base_gain, false
+    end
+    return 1, true
 end
 
 return {
@@ -1175,7 +1207,9 @@ return {
         char = "reimu",
         label = "聊聊",
         order = 10,
-        daily_limit = 3,
+        daily_limit = 0,
+        category = "dialogue",
+        no_time_cost = true,
     },
     execute = function()
         data.log_start("reimu", "闲聊")
@@ -1211,9 +1245,21 @@ return {
         end
 
         if action == "chat" then
-            display(choose(scripts.chat, "last_daily_chat_" .. tier))
-            data.modify_relation("reimu", 12)
-            ui.text("（好感 +12）", "gray")
+            if data.get_flag("reimu", "glimmer_love_daily_unlocked", false) then
+                local chat_pool = {}
+                for _, item in ipairs(scripts.chat) do
+                    chat_pool[#chat_pool + 1] = item
+                end
+                for _, item in ipairs(GLIMMER_LOVE_TOPICS) do
+                    chat_pool[#chat_pool + 1] = item
+                end
+                display(choose(chat_pool, "last_daily_chat_" .. tier))
+            else
+                display(choose(scripts.chat, "last_daily_chat_" .. tier))
+            end
+            local gain, capped = calc_daily_chat_gain(12)
+            data.modify_relation("reimu", gain)
+            ui.text(capped and "（好感 +1　今日常规好感次数已满）" or "（好感 +12）", "gray")
         elseif action == "ctx" then
             local pool = {}
             for _, item in ipairs(SCENE_CHAT[loc] or SCENE_CHAT.hakurei_shrine) do
@@ -1226,13 +1272,15 @@ return {
             end
             local key = "last_ctx_chat_" .. loc .. (marisa_here and "_m" or "")
             display(choose(pool, key))
-            data.modify_relation("reimu", 14)
-            ui.text("（好感 +14）", "gray")
+            local gain, capped = calc_daily_chat_gain(14)
+            data.modify_relation("reimu", gain)
+            ui.text(capped and "（好感 +1　今日常规好感次数已满）" or "（好感 +14）", "gray")
         elseif action == "help" then
             display(choose(scripts.help, "last_daily_help_" .. tier))
-            data.modify_relation("reimu", 20)
+            local gain, capped = calc_daily_chat_gain(20)
+            data.modify_relation("reimu", gain)
             data.modify_stat("player", "stamina", -5)
-            ui.text("（好感 +20　体力 -5）", "gray")
+            ui.text(capped and "（好感 +1　体力 -5　今日常规好感次数已满）" or "（好感 +20　体力 -5）", "gray")
         else
             display(choose(scripts.bye, "last_daily_bye_" .. tier))
         end

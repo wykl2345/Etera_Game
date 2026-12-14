@@ -10,6 +10,7 @@ return {
         char = "reimu",
         label = "陪她坐一会儿",
         order = 42,
+        category = "daily_story",
         require_relation = 700,
         require_flag = "reimu.story_02_done",
         hide_flag = "reimu.past_done",

@@ -78,8 +78,12 @@ ALLOWED_CHAR_KEYS = {
 ALLOWED_GAME_SETTINGS_ROOT = {"engine_version", "game"}
 ALLOWED_GAME_SETTINGS_GAME = {"title", "description", "start_day", "start_time_of_day", "start_location"}
 ALLOWED_SCENES_ROOT = {"default_music", "regions", "scenes"}
-ALLOWED_SCENE_KEYS = {"name", "region", "desc", "sleep", "sleep_require_flag", "shop", "background", "music", "music_night"}
-ALLOWED_ITEM_KEYS = {"name", "price", "gift_value", "desc", "category", "usable", "use_effects"}
+ALLOWED_SCENE_KEYS = {"name", "region", "desc", "sleep", "sleep_require_flag", "can_rest", "shop", "background", "music", "music_night"}
+VALID_HUB_CATEGORIES = {
+    "main_story", "arc_story", "daily_story", "date", "dialogue",
+    "action", "system", "rest", "warning", "danger", "mystery", "economy",
+}
+ALLOWED_ITEM_KEYS = {"name", "price", "gift_value", "desc", "category", "giftable", "usable", "use_event", "use_effects"}
 ALLOWED_SHOP_KEYS = {"name", "items", "markup"}
 ALLOWED_COMPANION_ROOT = {"greet", "sleep_parting"}
 
@@ -143,6 +147,8 @@ def check_repo(repo_root: Path) -> list[str]:
         extra = set(spec.keys()) - ALLOWED_ITEM_KEYS
         if extra:
             errors.append(f"Data/items/items.yaml: 物品 '{item_id}' 存在未登记字段 {sorted(extra)}")
+        if "use_event" in spec and not str(spec.get("use_event") or "").strip():
+            errors.append(f"Data/items/items.yaml: 物品 '{item_id}' 的 use_event 不能为空字符串")
 
     # 3. shops.yaml
     shops_data = parsed_yaml.get("Data/shops/shops.yaml") or {}
@@ -343,6 +349,12 @@ def check_repo(repo_root: Path) -> list[str]:
             nm = re.search(rf"\b{num_field}\s*=\s*(-?\d+)", hub_blk)
             if nm and int(nm.group(1)) < 0:
                 errors.append(f"{rel}: hub.{num_field}={nm.group(1)} 不能为负数")
+
+        cat_m = re.search(r'\bcategory\s*=\s*"([^"]+)"', hub_blk)
+        if cat_m and cat_m.group(1) not in VALID_HUB_CATEGORIES:
+            errors.append(
+                f"{rel}: 非法 hub.category '{cat_m.group(1)}'（合法值: {sorted(VALID_HUB_CATEGORIES)}）"
+            )
 
         hf_m = re.search(r'\bhide_flag\s*=\s*"([^"]+)"', hub_blk)
         if hf_m:

@@ -2,15 +2,23 @@
 import { computed, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useGameStore } from '../stores/game'
+import { getSemanticColor } from '../utils/themeColors'
 import StatusBar from './StatusBar.vue'
 import BackgroundLayer from './BackgroundLayer.vue'
 import CompanionBar from './CompanionBar.vue'
 
 const store = useGameStore()
 const {
-  hubCharacters, hubCharButtons, hubSceneActions, hubSelectedChar, hubScene, toast,
+  hubCharacters, hubCharButtons, hubCharStoryButtons, hubCharRoutineButtons,
+  hubSceneActions, hubSelectedChar, hubScene, hubStoryAlerts, status, toast,
   hubDates, sleepTogether, selectedHubChar, companion, companions,
 } = storeToRefs(store)
+
+const timeOfDay = computed(() => status.value?.time_of_day ?? 'morning')
+
+function semanticVars(category?: string | null): Record<string, string> {
+  return { '--item-rgb': `var(${getSemanticColor(category).cssVar})` }
+}
 
 /** 是否展开"移动"面板 */
 const moveOpen = ref(false)
@@ -52,6 +60,32 @@ function costLabel(b: { stamina_cost: number; daily_limit: number; used_today: n
         <p v-if="hubScene?.desc" class="hint">{{ hubScene.desc }}</p>
       </header>
 
+      <!-- 统一 RGB 事件提示框（区分主线 / 中长篇 / 日常剧情，支持跨地点定位） -->
+      <section v-if="hubStoryAlerts.length" class="story-alerts">
+        <div class="actions-title">当前可触发剧情</div>
+        <div class="story-alerts-list">
+          <button
+            v-for="a in hubStoryAlerts"
+            :key="a.event"
+            class="story-alert-item"
+            :class="{ away: !a.here }"
+            :style="semanticVars(a.category)"
+            :title="a.here ? (a.reason ?? `点击触发：${a.label}`) : `前往「${a.scene_name}」后可触发`"
+            @click="store.triggerStoryAlert(a)"
+          >
+            <span class="rgb-tag">{{ getSemanticColor(a.category).tag }}</span>
+            <span class="alert-main">
+              <span v-if="a.char_name" class="alert-char">{{ a.char_name }} · </span>
+              <span v-if="a.arc_title" class="alert-arc">{{ a.arc_title }}：</span>
+              <span class="alert-label">{{ a.label }}</span>
+            </span>
+            <span class="alert-loc">
+              {{ a.here ? (a.available ? '点击触发' : (a.reason ?? '暂不可用')) : `前往：${a.scene_name}` }}
+            </span>
+          </button>
+        </div>
+      </section>
+
       <!-- 本场景可交互的角色 -->
       <section class="chars">
         <button
@@ -61,7 +95,14 @@ function costLabel(b: { stamina_cost: number; daily_limit: number; used_today: n
           :class="{ selected: hubSelectedChar === c.char_id }"
           @click="store.selectHubChar(c.char_id)"
         >
-          <span class="char-name">{{ c.name }}</span>
+          <span class="char-top">
+            <span class="char-name">{{ c.name }}</span>
+            <span
+              v-if="c.story_badge"
+              class="char-story-badge"
+              :style="semanticVars(c.story_badge)"
+            >{{ getSemanticColor(c.story_badge).tag }}</span>
+          </span>
           <span class="char-rel">好感 {{ c.relation }}</span>
         </button>
         <p v-if="!hubCharacters.length" class="empty">（这里没有可以互动的人）</p>
@@ -70,39 +111,65 @@ function costLabel(b: { stamina_cost: number; daily_limit: number; used_today: n
       <!-- 同行者：角色列表下方的头像横条（点击头像 → 气泡招呼，ADR-0013 / TASK-013 多同行者） -->
       <CompanionBar v-if="companions.length || companion" />
 
-      <!-- 选中角色的行动 -->
+      <!-- 选中角色的行动（剧情入口与日常互动分层展示） -->
       <section v-if="hubSelectedChar" class="actions">
         <div class="actions-title">{{ selectedName }} 的行动</div>
-        <div class="actions-row">
-          <button
-            v-for="b in hubCharButtons"
-            :key="b.event"
-            class="action-btn"
-            :disabled="!b.available"
-            :title="b.available ? '' : (b.reason ?? '当前不可用')"
-            @click="store.chooseHubButton(b)"
-          >
-            {{ b.label }}
-            <span v-if="costLabel(b)" class="cost">{{ costLabel(b) }}</span>
-            <span v-if="!b.available" class="lock">锁</span>
-          </button>
-          <!-- 引擎通用行动：送礼 / 邀请同行（不属于剧本按钮） -->
-          <button class="action-btn" @click="store.openGift(hubSelectedChar!)">送礼</button>
-          <button
-            v-if="selectedHubChar && !selectedHubChar.companion"
-            class="action-btn"
-            :disabled="selectedHubChar.invite_reason !== null"
-            :title="selectedHubChar.invite_reason
-              ?? '请她跟你一起走：可以带她去别处、也能约她出去'"
-            @click="store.inviteCompanion(selectedHubChar.char_id)"
-          >
-            邀请同行
-            <span v-if="selectedHubChar.invite_reason" class="lock">锁</span>
-          </button>
-          <p v-if="!hubCharButtons.length" class="empty">
-            （该角色暂无可用行动；约会入口在下方主角栏）
-          </p>
+
+        <div v-if="hubCharStoryButtons.length" class="action-group">
+          <div class="group-label">剧情事件</div>
+          <div class="actions-row">
+            <button
+              v-for="b in hubCharStoryButtons"
+              :key="b.event"
+              class="action-btn rgb-btn story-btn"
+              :style="semanticVars(b.category)"
+              :disabled="!b.available"
+              :title="b.available ? (b.arc_title ? `${b.arc_title} · ${b.label}` : b.label) : (b.reason ?? '当前不可用')"
+              @click="store.chooseHubButton(b)"
+            >
+              <span class="rgb-tag">{{ getSemanticColor(b.category).tag }}</span>
+              {{ b.label }}
+              <span v-if="costLabel(b)" class="cost">{{ costLabel(b) }}</span>
+              <span v-if="!b.available" class="lock">锁</span>
+            </button>
+          </div>
         </div>
+
+        <div class="action-group">
+          <div v-if="hubCharStoryButtons.length" class="group-label">日常互动</div>
+          <div class="actions-row">
+            <button
+              v-for="b in hubCharRoutineButtons"
+              :key="b.event"
+              class="action-btn rgb-btn"
+              :style="semanticVars(b.category)"
+              :disabled="!b.available"
+              :title="b.available ? '' : (b.reason ?? '当前不可用')"
+              @click="store.chooseHubButton(b)"
+            >
+              {{ b.label }}
+              <span v-if="costLabel(b)" class="cost">{{ costLabel(b) }}</span>
+              <span v-if="!b.available" class="lock">锁</span>
+            </button>
+            <!-- 引擎通用行动：送礼 / 邀请同行（不属于剧本按钮） -->
+            <button class="action-btn" @click="store.openGift(hubSelectedChar!)">送礼</button>
+            <button
+              v-if="selectedHubChar && !selectedHubChar.companion"
+              class="action-btn"
+              :disabled="selectedHubChar.invite_reason !== null"
+              :title="selectedHubChar.invite_reason
+                ?? '请她跟你一起走：可以带她去别处、也能约她出去'"
+              @click="store.inviteCompanion(selectedHubChar.char_id)"
+            >
+              邀请同行
+              <span v-if="selectedHubChar.invite_reason" class="lock">锁</span>
+            </button>
+          </div>
+        </div>
+
+        <p v-if="!hubCharButtons.length" class="empty">
+          （该角色暂无可用行动；约会入口在下方主角栏）
+        </p>
       </section>
 
       <!-- 当前地点的独立行动（如采集 / 自主锻炼 / 打零工，不绑定 NPC） -->
@@ -144,6 +211,16 @@ function costLabel(b: { stamina_cost: number; daily_limit: number; used_today: n
         <button class="hero-btn" @click="moveOpen = !moveOpen">
           移动{{ moveOpen ? ' ▲' : ' ▼' }}
         </button>
+        <button
+          class="hero-btn rest-btn"
+          :disabled="hubScene?.can_rest === false || timeOfDay === 'night'"
+          :title="hubScene?.can_rest === false
+            ? '这里不适合休息'
+            : (timeOfDay === 'night'
+              ? '已入夜，请睡觉进入明天'
+              : '休息一会：跳过当前时段，恢复 13% 最大生命与体力（向上取整）')"
+          @click="store.doRest()"
+        >休息一会</button>
         <button
           class="hero-btn"
           :disabled="!hubScene?.can_sleep"
@@ -307,6 +384,22 @@ function costLabel(b: { stamina_cost: number; daily_limit: number; used_today: n
   background: color-mix(in srgb, var(--accent) 12%, #14181e);
   box-shadow: 0 0 0 1px var(--accent) inset;
 }
+.char-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.char-story-badge {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: rgb(var(--item-rgb));
+  background: rgba(var(--item-rgb), 0.16);
+  border: 1px solid rgba(var(--item-rgb), 0.5);
+}
 .char-name {
   font-size: 14px;
   color: var(--fg);
@@ -315,6 +408,99 @@ function costLabel(b: { stamina_cost: number; daily_limit: number; used_today: n
 .char-rel {
   font-size: 11px;
   color: var(--fg-dim);
+}
+
+/* 统一 RGB 事件提示框 */
+.story-alerts {
+  padding: 14px 18px;
+  background: #101419;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.story-alerts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.story-alert-item {
+  width: 100%;
+  padding: 9px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  background: rgba(var(--item-rgb), 0.08);
+  border: 1px solid rgba(var(--item-rgb), 0.45);
+  border-left-width: 3px;
+  border-radius: 7px;
+  color: var(--fg);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  transition: all 0.15s ease;
+}
+.story-alert-item:hover {
+  background: rgba(var(--item-rgb), 0.15);
+  border-color: rgb(var(--item-rgb));
+}
+.story-alert-item.away {
+  opacity: 0.85;
+  border-style: dashed;
+}
+.alert-main {
+  flex: 1;
+  min-width: 0;
+}
+.alert-char {
+  color: var(--fg-dim);
+}
+.alert-arc {
+  color: rgb(var(--item-rgb));
+}
+.alert-loc {
+  font-size: 11px;
+  color: rgb(var(--item-rgb));
+  white-space: nowrap;
+}
+.rgb-tag {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgb(var(--item-rgb));
+  color: #0e1116;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.action-group + .action-group {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+.group-label {
+  font-size: 11px;
+  color: var(--fg-dim);
+  letter-spacing: 0.08em;
+  margin-bottom: 8px;
+}
+.action-btn.rgb-btn {
+  border-color: rgba(var(--item-rgb), 0.35);
+}
+.action-btn.rgb-btn:hover:not(:disabled) {
+  border-color: rgb(var(--item-rgb));
+  color: rgb(var(--item-rgb));
+}
+.action-btn.story-btn {
+  background: rgba(var(--item-rgb), 0.1);
+  border-color: rgba(var(--item-rgb), 0.55);
+}
+.hero-btn.rest-btn {
+  border-color: rgba(var(--rgb-rest), 0.45);
+  color: rgb(var(--rgb-rest));
+}
+.hero-btn.rest-btn:hover:not(:disabled) {
+  border-color: rgb(var(--rgb-rest));
+  background: rgba(var(--rgb-rest), 0.1);
 }
 
 .actions,

@@ -10,6 +10,7 @@ return {
         char = "reimu",
         label = "去神社看看她",
         order = 43,
+        category = "daily_story",
         require_relation = 700,
         require_flag = "reimu.story_02_done",
         hide_flag = "reimu.sick_done",

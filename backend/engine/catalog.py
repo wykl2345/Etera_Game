@@ -27,9 +27,13 @@ class ItemDef:
     desc: str = ""
     # 分类：item / equip / skill / key
     category: str = "item"
+    # 是否可作为礼物送出（key 且默认赠礼好感<=0 默认不可送出，也可显式配 giftable）
+    giftable: bool = True
     # 是否可使用（普通物品/技能一般可用，装备/重要物品不可消耗）
     usable: bool = False
-    # 使用效果列表，见 use_item 的解析
+    # 使用时触发的剧本事件名（非空则在后端 emit 叙事剧本）
+    use_event: str = ""
+    # 使用效果列表，按顺序应用
     use_effects: List[Dict[str, Any]] = field(default_factory=list)
 
     @property
@@ -45,7 +49,9 @@ class ItemDef:
             "desc": self.desc,
             "category": self.category,
             "category_label": self.category_label,
+            "giftable": self.giftable,
             "usable": self.usable,
+            "use_event": self.use_event,
             "use_effects": list(self.use_effects),
         }
 
@@ -96,14 +102,24 @@ class Catalog:
                     logger.warning("物品 %s 的分类 %s 无效，按 item 处理", iid, category)
                     category = "item"
                 effects = spec.get("use_effects") or []
+                gift_val = int(spec.get("gift_value", 0) or 0)
+                giftable_raw = spec.get("giftable")
+                giftable = (
+                    (not (category == "key" and gift_val <= 0))
+                    if giftable_raw is None
+                    else bool(giftable_raw)
+                )
+                use_event = str(spec.get("use_event", "") or "").strip()
                 self._items[str(iid)] = ItemDef(
                     id=str(iid),
                     name=str(spec.get("name", iid)),
                     price=int(spec.get("price", 0) or 0),
-                    gift_value=int(spec.get("gift_value", 0) or 0),
+                    gift_value=gift_val,
                     desc=str(spec.get("desc", "")),
                     category=category,
+                    giftable=giftable,
                     usable=bool(spec.get("usable", False)),
+                    use_event=use_event,
                     use_effects=[dict(e) for e in effects if isinstance(e, dict)],
                 )
         logger.info("物品已加载: %d 种", len(self._items))
